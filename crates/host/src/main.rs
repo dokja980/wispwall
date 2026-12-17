@@ -14,15 +14,42 @@
 mod clock;
 mod gif_player;
 #[cfg(windows)]
+mod video;
+#[cfg(windows)]
 mod windows;
 
 use gif_player::GifPlayer;
 use protocol::{HostCommand, HostEvent};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
 #[cfg(windows)]
 use std::time::Duration;
 use wispwall_core::host_protocol as protocol;
+
+/// The decoded media behind a running wallpaper.
+enum Media {
+    Gif(GifPlayer),
+    #[cfg(windows)]
+    Video(video::VideoPlayer),
+}
+
+fn open_media(path: &Path, fps: u32) -> Result<Media, String> {
+    // Used by the video player on Windows only.
+    let _ = fps;
+    let extension = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "gif" => Ok(Media::Gif(GifPlayer::open(path)?)),
+        #[cfg(windows)]
+        "mp4" | "webm" | "mkv" => Ok(Media::Video(video::VideoPlayer::open(path, fps)?)),
+        #[cfg(not(windows))]
+        "mp4" | "webm" | "mkv" => Err("video wallpapers require Windows".into()),
+        other => Err(format!("unsupported wallpaper type: .{other}")),
+    }
+}
 
 struct Options {
     wallpaper: PathBuf,
@@ -114,12 +141,12 @@ fn spawn_command_reader() -> Receiver<HostCommand> {
 }
 
 fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> {
-    let player = GifPlayer::open(&options.wallpaper)?;
+    let media = open_media(&options.wallpaper, options.fps)?;
     let clock = clock::FrameClock::new(options.fps);
 
     #[cfg(windows)]
     {
-        let mut player = player;
+        let mut media = media;
         let mut clock = clock;
         let mut surface = windows::DesktopSurface::attach()?;
         protocol::emit(&HostEvent::Ready {
@@ -154,21 +181,35 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
                 continue;
             }
 
-            match player.next_frame()? {
-                Some(frame) => {
-                    surface.present(frame.rgba, frame.width, frame.height)?;
-                    // The GIF's own delay paces the animation; the FPS setting
-                    // caps it so slow GIFs keep their timing.
-                    std::thread::sleep(frame.delay.max(clock.interval()));
-                }
-                None => return Ok(()),
+            match &mut media {
+                Media::Gif(player) => match player.next_frame()? {
+                    Some(frame) => {
+                        surface.present(frame.rgba, frame.width, frame.height)?;
+                        // The GIF's own delay paces the animation; the FPS
+                        // setting caps it so slow GIFs keep their timing.
+                        std::thread::sleep(frame.delay.max(clock.interval()));
+                    }
+                    None => return Ok(()),
+                },
+                Media::Video(player) => match player.next_frame()? {
+                    Some(frame) => {
+                        // FPS is a cap: decode in real time, present only
+                        // when the clock is due, so high-fps video never
+                        // outruns the user's setting.
+                        if clock.wait_time(std::time::Instant::now()).is_zero() {
+                            surface.present(frame.rgba, frame.width, frame.height)?;
+                        }
+                        std::thread::sleep(frame.delay);
+                    }
+                    None => return Ok(()),
+                },
             }
         }
     }
 
     #[cfg(not(windows))]
     {
-        let _ = (player, clock, commands);
+        let _ = (media, clock, commands);
         Err("wallpaper hosting is only supported on Windows".into())
     }
 }

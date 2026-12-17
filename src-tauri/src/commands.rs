@@ -117,7 +117,7 @@ pub fn apply_wallpaper(state: State<'_, AppState>, id: i64) -> Result<(), AppErr
         WallpaperKind::Static => {
             wallpaper::apply_static(Path::new(&wallpaper_item.path))?;
         }
-        WallpaperKind::Animated => {
+        WallpaperKind::Animated | WallpaperKind::Video => {
             let mut host = lock_host(&state)?;
             if let Some(mut existing) = host.take() {
                 existing.stop();
@@ -127,12 +127,6 @@ pub fn apply_wallpaper(state: State<'_, AppState>, id: i64) -> Result<(), AppErr
                 persisted.fps,
                 persisted.volume,
             )?);
-        }
-        WallpaperKind::Video => {
-            return Err(AppError::Message(
-                "video wallpapers need the media engine, which is not wired up yet. GIFs already work."
-                    .into(),
-            ));
         }
     }
 
