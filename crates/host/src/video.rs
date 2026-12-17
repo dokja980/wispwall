@@ -105,14 +105,11 @@ impl VideoPlayer {
                 )
                 .map_err(|e| format!("the video decoder rejected RGB32 output: {e}"))?;
 
-            let mut current = None;
-            reader
-                .GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, &mut current)
+            let current = reader
+                .GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32)
                 .map_err(|e| e.to_string())?;
-            let current = current.ok_or("the video stream has no media type")?;
-            let mut frame_size = 0u64;
-            current
-                .GetUINT64(&MF_MT_FRAME_SIZE, &mut frame_size)
+            let frame_size = current
+                .GetUINT64(&MF_MT_FRAME_SIZE)
                 .map_err(|e| e.to_string())?;
             self.width = (frame_size >> 32) as u32;
             self.height = (frame_size & 0xffff_ffff) as u32;
@@ -137,10 +134,10 @@ impl VideoPlayer {
                     .ReadSample(
                         MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
                         0,
-                        std::ptr::null_mut(),
-                        &mut stream_flags,
-                        &mut timestamp,
-                        &mut sample,
+                        None,
+                        Some(&mut stream_flags),
+                        Some(&mut timestamp),
+                        Some(&mut sample),
                     )
                     .map_err(|e| format!("cannot decode the video: {e}"))?;
             }
