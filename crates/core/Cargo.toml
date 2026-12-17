@@ -1,0 +1,22 @@
+[package]
+name = "wispwall-core"
+description = "Wispwall core: wallpaper library, importer, settings and Windows integration. No UI framework dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+rusqlite = { workspace = true }
+image = { workspace = true }
+walkdir = { workspace = true }
+blake3 = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+] }
+winreg = "0.52"

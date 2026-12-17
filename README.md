@@ -1,1 +1,77 @@
-# Wallpaper-Light
+# Wispwall
+
+**Beautiful wallpapers. Smarter performance. Zero unnecessary bloat.**
+
+A lightweight, modern wallpaper engine alternative for Windows 10/11 (x64), built in
+Rust. Wispwall manages your own wallpaper collection (images, GIFs and videos) and
+applies them with the smallest possible resource footprint.
+
+> Formerly `Wallpaper-Light`. The project is being rebuilt from the ground up as
+> Wispwall; the old LiteWall experiment lives in a separate repository.
+
+## Status (Phase 1 – foundation)
+
+Honest status, updated as work lands. "Implemented" means the code exists;
+"tested" says where it has actually been verified.
+
+| Feature | Status | Verified |
+|---|---|---|
+| Rust workspace + core architecture | Implemented | Compiles on Linux (dev machine) |
+| Settings model, validation, atomic persistence | Implemented | Unit tested |
+| SQLite wallpaper library (search, sort, filters, favorites) | Implemented | Unit tested |
+| Import files / folders / drag-and-drop | Implemented | Unit tested (files, folders, duplicates, corrupt files) |
+| Thumbnail generation (512 px JPEG cache) | Implemented | Unit tested |
+| Duplicate detection (BLAKE3 content hash) | Implemented | Unit tested |
+| Static wallpaper apply (Win32) | Implemented | Compiles on Windows CI; **not yet run on Windows hardware** |
+| React + TypeScript control panel | Implemented | Typechecked + built |
+| Animated GIF wallpapers | Not yet | Planned – Phase 2 |
+| Video wallpapers (hardware decode) | Not yet | Planned – Phase 2 |
+| Fullscreen detection, smart performance, static fallback | Not yet | Planned – Phase 3 |
+| Multi-monitor, playlists, profiles, tray, startup | Not yet | Planned – Phase 4 |
+| Installer / portable build | Not yet | Planned – Phase 5 |
+
+## Architecture
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design and decision log.
+Short version:
+
+- **`crates/core` (`wispwall-core`)** – settings, SQLite library, importer, Windows
+  integration. No UI framework dependency, so it compiles and tests everywhere.
+- **`src-tauri`** – Tauri 2 shell: commands, state, window. Built and verified on
+  GitHub's Windows runners.
+- **`src`** – React 19 + TypeScript + Vite control panel with plain CSS.
+
+Live wallpaper rendering (Phase 2) will be a separate native Rust host process with
+GPU decode – never a WebView – so idle cost stays near zero.
+
+## Development
+
+Prerequisites: Rust (stable), Node.js 20+, pnpm, and on Windows the WebView2 runtime
+and MSVC build tools.
+
+```sh
+pnpm install
+pnpm tauri dev        # run the desktop app (Windows)
+pnpm build            # typecheck + build the frontend
+cargo test -p wispwall-core   # core logic tests (any OS)
+```
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push:
+
+- **Frontend job** (ubuntu): installs, typechecks and builds the UI.
+- **Windows job** (windows-latest): runs core tests, Clippy, and produces
+  `wispwall.exe` as a downloadable artifact.
+
+## Roadmap
+
+1. **Phase 1 – Foundation** – architecture, library, import, static wallpapers, settings, UI. *(in progress)*
+2. **Phase 2 – Live wallpapers** – GIF/video playback, hardware decode, playback controls.
+3. **Phase 3 – Smart performance** – fullscreen detection, resource-aware FPS, static fallback.
+4. **Phase 4 – Advanced** – multi-monitor, playlists, profiles, collections, tray, startup.
+5. **Phase 5 – Polish** – UI refinement, benchmarks, installer, portable build, docs.
+
+## License
+
+No license has been chosen yet. All rights reserved by the author until one is.
