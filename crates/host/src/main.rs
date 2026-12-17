@@ -181,13 +181,18 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
                 continue;
             }
 
+            // Measure the work of each iteration so sleeping never adds to
+            // it: the loop stays in real time instead of drifting.
+            let frame_started = std::time::Instant::now();
+
             match &mut media {
                 Media::Gif(player) => match player.next_frame()? {
                     Some(frame) => {
                         surface.present(frame.rgba, frame.width, frame.height)?;
                         // The GIF's own delay paces the animation; the FPS
                         // setting caps it so slow GIFs keep their timing.
-                        std::thread::sleep(frame.delay.max(clock.interval()));
+                        let delay = frame.delay.max(clock.interval());
+                        std::thread::sleep(delay.saturating_sub(frame_started.elapsed()));
                     }
                     None => return Ok(()),
                 },
@@ -199,7 +204,7 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
                         if clock.wait_time(std::time::Instant::now()).is_zero() {
                             surface.present(frame.rgba, frame.width, frame.height)?;
                         }
-                        std::thread::sleep(frame.delay);
+                        std::thread::sleep(frame.delay.saturating_sub(frame_started.elapsed()));
                     }
                     None => return Ok(()),
                 },
