@@ -9,10 +9,11 @@ use std::time::Duration;
 
 use windows::core::PCWSTR;
 use windows::Win32::Media::MediaFoundation::{
-    IMFSourceReader, MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Video, MFShutdown,
-    MFStartup, MFVideoFormat_RGB32, MFSTARTUP_FULL, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
-    MF_MT_SUBTYPE, MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_STREAMTICK,
-    MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_VERSION,
+    IMFSourceReader, MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL,
+    MFMediaType_Video, MFShutdown, MFStartup, MFVideoFormat_RGB32, MFSTARTUP_FULL,
+    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_SOURCE_READERF_ENDOFSTREAM,
+    MF_SOURCE_READERF_STREAMTICK, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
+    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_VERSION,
 };
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
@@ -77,17 +78,21 @@ impl VideoPlayer {
 
     fn open_reader(&mut self) -> Result<(), String> {
         unsafe {
-            let reader = MFCreateSourceReaderFromURL(PCWSTR(self.url.as_ptr()), None)
+            // Options are set at creation time through an attributes store.
+            let mut attributes = None;
+            MFCreateAttributes(&mut attributes, 1).map_err(|e| e.to_string())?;
+            let attributes = attributes.ok_or("Media Foundation returned no attributes")?;
+            attributes
+                .SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)
+                .map_err(|e| format!("cannot enable video processing: {e}"))?;
+
+            let reader = MFCreateSourceReaderFromURL(PCWSTR(self.url.as_ptr()), &attributes)
                 .map_err(|e| format!("cannot open video: {e}"))?;
 
             // Video only: audio is not rendered yet.
             reader
                 .SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, true)
                 .map_err(|e| format!("cannot select the video stream: {e}"))?;
-            let attributes = reader.GetAttributes().map_err(|e| e.to_string())?;
-            attributes
-                .SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)
-                .map_err(|e| format!("cannot enable video processing: {e}"))?;
 
             // Ask for RGB32 so the video processor converts YUV for us.
             let media_type = MFCreateMediaType().map_err(|e| e.to_string())?;
@@ -142,11 +147,11 @@ impl VideoPlayer {
                     .map_err(|e| format!("cannot decode the video: {e}"))?;
             }
 
-            if stream_flags & MF_SOURCE_READERF_ENDOFSTREAM as u32 != 0 {
+            if stream_flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
                 self.reopen()?;
                 continue;
             }
-            if stream_flags & MF_SOURCE_READERF_STREAMTICK as u32 != 0 || sample.is_none() {
+            if stream_flags & MF_SOURCE_READERF_STREAMTICK.0 as u32 != 0 || sample.is_none() {
                 continue;
             }
             let sample = sample.unwrap();
