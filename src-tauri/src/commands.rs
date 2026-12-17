@@ -172,9 +172,9 @@ fn send_to_host(state: &State<'_, AppState>, command: &HostCommand) -> Result<()
     }
 }
 
-fn lock_host(
-    state: &State<'_, AppState>,
-) -> Result<std::sync::MutexGuard<'_, Option<HostProcess>>, AppError> {
+fn lock_host<'a>(
+    state: &'a State<'_, AppState>,
+) -> Result<std::sync::MutexGuard<'a, Option<HostProcess>>, AppError> {
     state
         .host
         .lock()
