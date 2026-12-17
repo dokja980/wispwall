@@ -4,6 +4,7 @@
 //! tested on any platform, including non-Windows CI and development machines.
 
 pub mod error;
+pub mod host_protocol;
 pub mod importer;
 pub mod library;
 pub mod settings;

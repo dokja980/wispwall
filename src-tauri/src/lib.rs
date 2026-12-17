@@ -5,7 +5,7 @@ use state::AppState;
 use tauri::Manager;
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let state = AppState::initialize(app.handle())?;
@@ -23,7 +23,23 @@ pub fn run() {
             commands::apply_wallpaper,
             commands::get_active_wallpaper,
             commands::open_in_explorer,
+            commands::stop_host,
+            commands::pause_host,
+            commands::resume_host,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run Wispwall");
+        .build(tauri::generate_context!())
+        .expect("failed to build Wispwall");
+
+    app.run(|app_handle, event| {
+        // Never leave the wallpaper host running after the app exits.
+        if matches!(event, tauri::RunEvent::Exit) {
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                if let Ok(mut host) = state.host.lock() {
+                    if let Some(mut process) = host.take() {
+                        process.stop();
+                    }
+                }
+            }
+        }
+    });
 }

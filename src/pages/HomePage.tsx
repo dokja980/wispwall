@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { applyWallpaper, getActiveWallpaper, getThumbnail, listWallpapers, openInExplorer, removeWallpaper, setFavorite } from "../api";
+import { applyWallpaper, getActiveWallpaper, getThumbnail, listWallpapers, openInExplorer, pauseHost, removeWallpaper, resumeHost, setFavorite, stopHost } from "../api";
 import { WallpaperCard } from "../components/WallpaperCard";
 import type { ToastMessage } from "../components/Toast";
 import type { AppSettings, Wallpaper } from "../types";
@@ -73,6 +73,20 @@ export function HomePage({ settings, libraryRefresh, onNavigate, notify }: HomeP
     void openInExplorer(wallpaper.path).catch((error) => notify(String(error), "error"));
   };
 
+  const handleHostControl = async (action: "pause" | "resume" | "stop") => {
+    try {
+      if (action === "pause") await pauseHost();
+      else if (action === "resume") await resumeHost();
+      else await stopHost();
+      notify(
+        action === "pause" ? "Live wallpaper paused" : action === "resume" ? "Live wallpaper resumed" : "Live wallpaper stopped",
+        "success",
+      );
+    } catch (error) {
+      notify(String(error), "error");
+    }
+  };
+
   return (
     <div className="page">
       <header className="page-header">
@@ -107,6 +121,19 @@ export function HomePage({ settings, libraryRefresh, onNavigate, notify }: HomeP
                 <button type="button" className="primary" onClick={() => onNavigate("library")}>
                   Browse library
                 </button>
+                {active.kind !== "static" && (
+                  <>
+                    <button type="button" className="ghost" onClick={() => void handleHostControl("pause")}>
+                      Pause
+                    </button>
+                    <button type="button" className="ghost" onClick={() => void handleHostControl("resume")}>
+                      Resume
+                    </button>
+                    <button type="button" className="ghost" onClick={() => void handleHostControl("stop")}>
+                      Stop
+                    </button>
+                  </>
+                )}
                 <button type="button" className="ghost" onClick={() => handleOpenLocation(active)}>
                   Open location
                 </button>

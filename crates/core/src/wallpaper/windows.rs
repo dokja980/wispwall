@@ -1,10 +1,9 @@
 //! Windows static wallpaper integration (Win32 + registry style).
 
 use crate::error::AppError;
-use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
-use windows::Win32::UI::WindowsAndMessaging::{
+use windows_sys::Win32::UI::WindowsAndMessaging::{
     SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETDESKWALLPAPER,
 };
 
@@ -29,14 +28,19 @@ pub fn apply_static(path: &Path) -> Result<(), AppError> {
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
-    unsafe {
+    let ok = unsafe {
         SystemParametersInfoW(
             SPI_SETDESKWALLPAPER,
             0,
-            Some(wide.as_ptr() as *mut c_void),
+            wide.as_ptr() as *mut std::ffi::c_void,
             SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
         )
-        .map_err(|e| AppError::Message(format!("Windows rejected the wallpaper change: {e}")))?;
+    };
+    if ok == 0 {
+        return Err(AppError::Message(format!(
+            "Windows rejected the wallpaper change: {}",
+            std::io::Error::last_os_error()
+        )));
     }
     Ok(())
 }

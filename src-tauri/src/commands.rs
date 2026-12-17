@@ -11,12 +11,13 @@ use rusqlite::Connection;
 use tauri::State;
 
 use wispwall_core::error::AppError;
+use wispwall_core::host_protocol::HostCommand;
 use wispwall_core::importer::{self, ImportReport};
 use wispwall_core::library::{self, LibraryQuery, Wallpaper, WallpaperKind};
 use wispwall_core::settings::{self, AppSettings};
 use wispwall_core::wallpaper;
 
-use crate::state::AppState;
+use crate::state::{AppState, HostProcess};
 
 fn lock_db<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Connection>, AppError> {
     state
@@ -110,24 +111,74 @@ pub fn apply_wallpaper(state: State<'_, AppState>, id: i64) -> Result<(), AppErr
         let conn = lock_db(&state)?;
         library::get(&conn, id)?.ok_or_else(|| AppError::Message("wallpaper not found".into()))?
     };
+    let mut persisted = settings::load(&state.settings_path)?;
 
-    if wallpaper_item.kind != WallpaperKind::Static {
-        return Err(AppError::Message(format!(
-            "{:?} wallpapers need the live wallpaper engine, which arrives in Phase 2. Only static images can be applied yet.",
-            wallpaper_item.kind
-        )));
+    match wallpaper_item.kind {
+        WallpaperKind::Static => {
+            wallpaper::apply_static(Path::new(&wallpaper_item.path))?;
+        }
+        WallpaperKind::Animated => {
+            let mut host = lock_host(&state)?;
+            if let Some(mut existing) = host.take() {
+                existing.stop();
+            }
+            *host = Some(HostProcess::spawn(
+                &wallpaper_item.path,
+                persisted.fps,
+                persisted.volume,
+            )?);
+        }
+        WallpaperKind::Video => {
+            return Err(AppError::Message(
+                "video wallpapers need the media engine, which is not wired up yet. GIFs already work."
+                    .into(),
+            ));
+        }
     }
-
-    wallpaper::apply_static(Path::new(&wallpaper_item.path))?;
 
     {
         let conn = lock_db(&state)?;
         library::touch_last_used(&conn, id, wispwall_core::unix_millis())?;
     }
-    let mut persisted = settings::load(&state.settings_path)?;
     persisted.selected_wallpaper_id = Some(id);
     settings::save(&state.settings_path, &persisted)?;
     Ok(())
+}
+
+#[tauri::command]
+pub fn stop_host(state: State<'_, AppState>) -> Result<(), AppError> {
+    let mut host = lock_host(&state)?;
+    if let Some(mut process) = host.take() {
+        process.stop();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pause_host(state: State<'_, AppState>) -> Result<(), AppError> {
+    send_to_host(&state, &HostCommand::Pause)
+}
+
+#[tauri::command]
+pub fn resume_host(state: State<'_, AppState>) -> Result<(), AppError> {
+    send_to_host(&state, &HostCommand::Resume)
+}
+
+fn send_to_host(state: &State<'_, AppState>, command: &HostCommand) -> Result<(), AppError> {
+    let mut host = lock_host(state)?;
+    match host.as_mut() {
+        Some(process) => process.send(command),
+        None => Err(AppError::Message("no live wallpaper is running".into())),
+    }
+}
+
+fn lock_host(
+    state: &State<'_, AppState>,
+) -> Result<std::sync::MutexGuard<'_, Option<HostProcess>>, AppError> {
+    state
+        .host
+        .lock()
+        .map_err(|_| AppError::Message("wallpaper host lock was poisoned".into()))
 }
 
 #[tauri::command]

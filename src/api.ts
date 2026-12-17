@@ -34,3 +34,9 @@ export const getActiveWallpaper = () =>
 
 export const openInExplorer = (path: string) =>
   invoke<void>("open_in_explorer", { path });
+
+export const stopHost = () => invoke<void>("stop_host");
+
+export const pauseHost = () => invoke<void>("pause_host");
+
+export const resumeHost = () => invoke<void>("resume_host");
