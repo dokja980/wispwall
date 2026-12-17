@@ -25,8 +25,10 @@ Honest status, updated as work lands. "Implemented" means the code exists;
 | Static wallpaper apply (Win32) | Implemented | Compiles on Windows CI; **not yet run on Windows hardware** |
 | Windows app build (`wispwall.exe`) | Implemented | GitHub Actions windows-latest: tests + Clippy + release build green |
 | React + TypeScript control panel | Implemented | Typechecked + built |
-| Animated GIF wallpapers (native host) | Implemented | Compiles on Windows CI; **not yet run on Windows hardware** |
-| Video wallpapers (hardware decode) | In progress | Media Foundation stage next – Phase 2 |
+| Animated GIF wallpapers (native host) | Implemented | Windows CI compiles; **not yet run on Windows hardware** |
+| Video wallpapers (Media Foundation decode) | Implemented | Windows CI compiles; **not yet run on Windows hardware** |
+| Playback controls (pause/resume/stop, FPS cap) | Implemented | Protocol + pacing unit tested |
+| Audio for video wallpapers | Not yet | Media engine audio output – later Phase 2 increment |
 | Fullscreen detection, smart performance, static fallback | Not yet | Planned – Phase 3 |
 | Multi-monitor, playlists, profiles, tray, startup | Not yet | Planned – Phase 4 |
 | Installer / portable build | Not yet | Planned – Phase 5 |
