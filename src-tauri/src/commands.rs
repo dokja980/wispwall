@@ -18,7 +18,7 @@ use wispwall_core::wallpaper;
 
 use crate::state::AppState;
 
-fn lock_db(state: &State<'_, AppState>) -> Result<MutexGuard<'_, Connection>, AppError> {
+fn lock_db<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Connection>, AppError> {
     state
         .db
         .lock()
