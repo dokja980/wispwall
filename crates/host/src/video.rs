@@ -77,14 +77,12 @@ impl VideoPlayer {
 
     fn open_reader(&mut self) -> Result<(), String> {
         unsafe {
-            let mut reader = None;
-            MFCreateSourceReaderFromURL(PCWSTR(self.url.as_ptr()), None, &mut reader)
+            let reader = MFCreateSourceReaderFromURL(PCWSTR(self.url.as_ptr()), None)
                 .map_err(|e| format!("cannot open video: {e}"))?;
-            let reader = reader.ok_or("Media Foundation returned no source reader")?;
 
             // Video only: audio is not rendered yet.
             reader
-                .SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM as u32, true)
+                .SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, true)
                 .map_err(|e| format!("cannot select the video stream: {e}"))?;
             let attributes = reader.GetAttributes().map_err(|e| e.to_string())?;
             attributes
@@ -101,7 +99,7 @@ impl VideoPlayer {
                 .map_err(|e| e.to_string())?;
             reader
                 .SetCurrentMediaType(
-                    MF_SOURCE_READER_FIRST_VIDEO_STREAM as u32,
+                    MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
                     None,
                     &media_type,
                 )
@@ -109,7 +107,7 @@ impl VideoPlayer {
 
             let mut current = None;
             reader
-                .GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM as u32, &mut current)
+                .GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, &mut current)
                 .map_err(|e| e.to_string())?;
             let current = current.ok_or("the video stream has no media type")?;
             let mut frame_size = 0u64;
@@ -137,7 +135,7 @@ impl VideoPlayer {
             unsafe {
                 reader
                     .ReadSample(
-                        MF_SOURCE_READER_FIRST_VIDEO_STREAM as u32,
+                        MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
                         0,
                         std::ptr::null_mut(),
                         &mut stream_flags,
