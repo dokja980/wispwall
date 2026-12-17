@@ -12,8 +12,9 @@ use std::path::Path;
 pub const SCHEMA_VERSION: i64 = 1;
 
 /// Every extension Wispwall can import. Static/animated images and videos.
-pub const SUPPORTED_EXTENSIONS: &[&str] =
-    &["jpg", "jpeg", "png", "bmp", "webp", "gif", "mp4", "webm", "mkv"];
+pub const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "png", "bmp", "webp", "gif", "mp4", "webm", "mkv",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -180,17 +181,23 @@ pub fn migrate(conn: &Connection) -> Result<(), AppError> {
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Wallpaper>, AppError> {
-    let mut stmt = conn.prepare(&format!("SELECT {SELECT_COLUMNS} FROM wallpapers WHERE id = ?1"))?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {SELECT_COLUMNS} FROM wallpapers WHERE id = ?1"
+    ))?;
     Ok(stmt.query_row([id], from_row).optional()?)
 }
 
 pub fn find_by_path(conn: &Connection, path: &str) -> Result<Option<Wallpaper>, AppError> {
-    let mut stmt = conn.prepare(&format!("SELECT {SELECT_COLUMNS} FROM wallpapers WHERE path = ?1"))?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {SELECT_COLUMNS} FROM wallpapers WHERE path = ?1"
+    ))?;
     Ok(stmt.query_row([path], from_row).optional()?)
 }
 
 pub fn find_by_hash(conn: &Connection, hash: &str) -> Result<Option<Wallpaper>, AppError> {
-    let mut stmt = conn.prepare(&format!("SELECT {SELECT_COLUMNS} FROM wallpapers WHERE hash = ?1"))?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {SELECT_COLUMNS} FROM wallpapers WHERE hash = ?1"
+    ))?;
     Ok(stmt.query_row([hash], from_row).optional()?)
 }
 
@@ -254,7 +261,10 @@ pub fn set_favorite(conn: &Connection, id: i64, favorite: bool) -> Result<(), Ap
 }
 
 pub fn touch_last_used(conn: &Connection, id: i64, at: i64) -> Result<(), AppError> {
-    conn.execute("UPDATE wallpapers SET last_used_at = ?1 WHERE id = ?2", params![at, id])?;
+    conn.execute(
+        "UPDATE wallpapers SET last_used_at = ?1 WHERE id = ?2",
+        params![at, id],
+    )?;
     Ok(())
 }
 
@@ -267,7 +277,10 @@ pub fn remove(conn: &Connection, id: i64) -> Result<Option<String>, AppError> {
 }
 
 fn escape_like(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+    value
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }
 
 #[cfg(test)]
@@ -299,14 +312,20 @@ mod tests {
     fn migration_is_idempotent() {
         let conn = memory_db();
         migrate(&conn).unwrap();
-        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
         assert_eq!(version, SCHEMA_VERSION);
     }
 
     #[test]
     fn insert_and_get_round_trip() {
         let conn = memory_db();
-        let id = insert(&conn, &sample("C:/a.png", "hash-a", WallpaperKind::Static, 10)).unwrap();
+        let id = insert(
+            &conn,
+            &sample("C:/a.png", "hash-a", WallpaperKind::Static, 10),
+        )
+        .unwrap();
         let stored = get(&conn, id).unwrap().unwrap();
         assert_eq!(stored.path, "C:/a.png");
         assert_eq!(stored.kind, WallpaperKind::Static);
@@ -317,23 +336,57 @@ mod tests {
     #[test]
     fn duplicate_path_and_hash_are_rejected() {
         let conn = memory_db();
-        insert(&conn, &sample("C:/a.png", "hash-a", WallpaperKind::Static, 10)).unwrap();
-        assert!(insert(&conn, &sample("C:/a.png", "hash-b", WallpaperKind::Static, 10)).is_err());
-        assert!(insert(&conn, &sample("C:/b.png", "hash-a", WallpaperKind::Static, 10)).is_err());
+        insert(
+            &conn,
+            &sample("C:/a.png", "hash-a", WallpaperKind::Static, 10),
+        )
+        .unwrap();
+        assert!(insert(
+            &conn,
+            &sample("C:/a.png", "hash-b", WallpaperKind::Static, 10)
+        )
+        .is_err());
+        assert!(insert(
+            &conn,
+            &sample("C:/b.png", "hash-a", WallpaperKind::Static, 10)
+        )
+        .is_err());
     }
 
     #[test]
     fn list_filters_by_kind_and_favorite() {
         let conn = memory_db();
-        let a = insert(&conn, &sample("C:/a.png", "hash-a", WallpaperKind::Static, 1)).unwrap();
-        insert(&conn, &sample("C:/b.mp4", "hash-b", WallpaperKind::Video, 2)).unwrap();
+        let a = insert(
+            &conn,
+            &sample("C:/a.png", "hash-a", WallpaperKind::Static, 1),
+        )
+        .unwrap();
+        insert(
+            &conn,
+            &sample("C:/b.mp4", "hash-b", WallpaperKind::Video, 2),
+        )
+        .unwrap();
         set_favorite(&conn, a, true).unwrap();
 
-        let videos = list(&conn, &LibraryQuery { kind: Some(WallpaperKind::Video), ..Default::default() }).unwrap();
+        let videos = list(
+            &conn,
+            &LibraryQuery {
+                kind: Some(WallpaperKind::Video),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(videos.len(), 1);
         assert_eq!(videos[0].kind, WallpaperKind::Video);
 
-        let favorites = list(&conn, &LibraryQuery { favorites_only: true, ..Default::default() }).unwrap();
+        let favorites = list(
+            &conn,
+            &LibraryQuery {
+                favorites_only: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(favorites.len(), 1);
         assert_eq!(favorites[0].id, a);
 
@@ -344,37 +397,85 @@ mod tests {
     #[test]
     fn search_is_case_insensitive_and_escapes_wildcards() {
         let conn = memory_db();
-        insert(&conn, &sample("C:/Sunset.png", "hash-a", WallpaperKind::Static, 1)).unwrap();
-        insert(&conn, &sample("C:/rain.png", "hash-b", WallpaperKind::Static, 2)).unwrap();
+        insert(
+            &conn,
+            &sample("C:/Sunset.png", "hash-a", WallpaperKind::Static, 1),
+        )
+        .unwrap();
+        insert(
+            &conn,
+            &sample("C:/rain.png", "hash-b", WallpaperKind::Static, 2),
+        )
+        .unwrap();
 
-        let found = list(&conn, &LibraryQuery { search: Some("sun".into()), ..Default::default() }).unwrap();
+        let found = list(
+            &conn,
+            &LibraryQuery {
+                search: Some("sun".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(found.len(), 1);
 
         // "%" must be treated literally, not as a wildcard.
-        let wildcard = list(&conn, &LibraryQuery { search: Some("%".into()), ..Default::default() }).unwrap();
+        let wildcard = list(
+            &conn,
+            &LibraryQuery {
+                search: Some("%".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(wildcard.is_empty());
     }
 
     #[test]
     fn list_sorts_by_whitelisted_keys() {
         let conn = memory_db();
-        insert(&conn, &sample("C:/b.png", "hash-b", WallpaperKind::Static, 2)).unwrap();
-        insert(&conn, &sample("C:/a.png", "hash-a", WallpaperKind::Static, 1)).unwrap();
+        insert(
+            &conn,
+            &sample("C:/b.png", "hash-b", WallpaperKind::Static, 2),
+        )
+        .unwrap();
+        insert(
+            &conn,
+            &sample("C:/a.png", "hash-a", WallpaperKind::Static, 1),
+        )
+        .unwrap();
 
         let by_added = list(&conn, &LibraryQuery::default()).unwrap();
         assert_eq!(by_added[0].added_at, 1);
 
-        let by_added_desc = list(&conn, &LibraryQuery { descending: true, ..Default::default() }).unwrap();
+        let by_added_desc = list(
+            &conn,
+            &LibraryQuery {
+                descending: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(by_added_desc[0].added_at, 2);
 
-        let by_name = list(&conn, &LibraryQuery { sort: SortKey::Name, ..Default::default() }).unwrap();
+        let by_name = list(
+            &conn,
+            &LibraryQuery {
+                sort: SortKey::Name,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(by_name[0].path, "C:/a.png");
     }
 
     #[test]
     fn remove_returns_thumbnail_and_deletes_row() {
         let conn = memory_db();
-        let id = insert(&conn, &sample("C:/a.png", "hash-a", WallpaperKind::Static, 1)).unwrap();
+        let id = insert(
+            &conn,
+            &sample("C:/a.png", "hash-a", WallpaperKind::Static, 1),
+        )
+        .unwrap();
         let thumb = remove(&conn, id).unwrap();
         assert_eq!(thumb, Some("hash-a.jpg".to_string()));
         assert!(get(&conn, id).unwrap().is_none());
@@ -382,9 +483,18 @@ mod tests {
 
     #[test]
     fn extension_classification() {
-        assert_eq!(WallpaperKind::from_extension("PNG"), Some(WallpaperKind::Static));
-        assert_eq!(WallpaperKind::from_extension("gif"), Some(WallpaperKind::Animated));
-        assert_eq!(WallpaperKind::from_extension("mp4"), Some(WallpaperKind::Video));
+        assert_eq!(
+            WallpaperKind::from_extension("PNG"),
+            Some(WallpaperKind::Static)
+        );
+        assert_eq!(
+            WallpaperKind::from_extension("gif"),
+            Some(WallpaperKind::Animated)
+        );
+        assert_eq!(
+            WallpaperKind::from_extension("mp4"),
+            Some(WallpaperKind::Video)
+        );
         assert_eq!(WallpaperKind::from_extension("exe"), None);
     }
 }

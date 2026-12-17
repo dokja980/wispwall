@@ -148,8 +148,10 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_fps() {
-        let mut settings = AppSettings::default();
-        settings.fps = 61;
+        let mut settings = AppSettings {
+            fps: 61,
+            ..Default::default()
+        };
         assert!(settings.validate().is_err());
         settings.fps = 60;
         assert!(settings.validate().is_ok());
@@ -157,15 +159,19 @@ mod tests {
 
     #[test]
     fn rejects_invalid_volume() {
-        let mut settings = AppSettings::default();
-        settings.volume = 101;
+        let settings = AppSettings {
+            volume: 101,
+            ..Default::default()
+        };
         assert!(settings.validate().is_err());
     }
 
     #[test]
     fn rejects_newer_settings_version() {
-        let mut settings = AppSettings::default();
-        settings.version = SETTINGS_VERSION + 1;
+        let settings = AppSettings {
+            version: SETTINGS_VERSION + 1,
+            ..Default::default()
+        };
         assert!(settings.validate().is_err());
     }
 
@@ -181,10 +187,12 @@ mod tests {
     fn round_trips() {
         let dir = temp_dir("roundtrip");
         let path = dir.join("settings.json");
-        let mut settings = AppSettings::default();
-        settings.fps = 60;
-        settings.theme = Theme::Light;
-        settings.volume = 12;
+        let settings = AppSettings {
+            fps: 60,
+            theme: Theme::Light,
+            volume: 12,
+            ..Default::default()
+        };
         save(&path, &settings).unwrap();
         assert_eq!(load(&path).unwrap(), settings);
         std::fs::remove_dir_all(dir).unwrap();
@@ -202,15 +210,20 @@ mod tests {
             .unwrap()
             .filter_map(|e| e.ok())
             .any(|e| e.file_name().to_string_lossy().contains("corrupt"));
-        assert!(quarantined, "corrupt settings file should be kept for inspection");
+        assert!(
+            quarantined,
+            "corrupt settings file should be kept for inspection"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn save_rejects_invalid_settings() {
         let dir = temp_dir("invalid");
-        let mut settings = AppSettings::default();
-        settings.fps = 7;
+        let settings = AppSettings {
+            fps: 7,
+            ..Default::default()
+        };
         assert!(save(&dir.join("settings.json"), &settings).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }

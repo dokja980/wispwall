@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use windows::Win32::UI::WindowsAndMessaging::{
-    SystemParametersInfoW, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE,
+    SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETDESKWALLPAPER,
 };
 
 /// WallpaperStyle 10 = Fill. (Kept here so Phase 4 can expose fit/center/span.)
@@ -24,7 +24,11 @@ pub fn apply_static(path: &Path) -> Result<(), AppError> {
     }
     set_style_fill()?;
 
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     unsafe {
         SystemParametersInfoW(
             SPI_SETDESKWALLPAPER,
@@ -43,7 +47,9 @@ fn set_style_fill() -> Result<(), AppError> {
 
     let desktop = RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey_with_flags("Control Panel\\Desktop", KEY_SET_VALUE)
-        .map_err(|e| AppError::Message(format!("cannot open desktop settings registry key: {e}")))?;
+        .map_err(|e| {
+            AppError::Message(format!("cannot open desktop settings registry key: {e}"))
+        })?;
     desktop
         .set_value("WallpaperStyle", &WALLPAPER_STYLE_FILL)
         .map_err(|e| AppError::Message(format!("cannot set wallpaper style: {e}")))?;

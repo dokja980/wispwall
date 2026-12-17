@@ -46,7 +46,12 @@ pub fn import_paths(
 ) -> Result<ImportReport, AppError> {
     let conn = lock_db(&state)?;
     let inputs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    importer::import_paths(&conn, &state.thumb_dir, &inputs, wispwall_core::unix_millis())
+    importer::import_paths(
+        &conn,
+        &state.thumb_dir,
+        &inputs,
+        wispwall_core::unix_millis(),
+    )
 }
 
 #[tauri::command]
@@ -103,8 +108,7 @@ pub fn remove_wallpaper(state: State<'_, AppState>, id: i64) -> Result<(), AppEr
 pub fn apply_wallpaper(state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
     let wallpaper_item = {
         let conn = lock_db(&state)?;
-        library::get(&conn, id)?
-            .ok_or_else(|| AppError::Message("wallpaper not found".into()))?
+        library::get(&conn, id)?.ok_or_else(|| AppError::Message("wallpaper not found".into()))?
     };
 
     if wallpaper_item.kind != WallpaperKind::Static {

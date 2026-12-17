@@ -32,7 +32,11 @@ pub struct ImportReport {
 
 impl ImportReport {
     fn new() -> Self {
-        Self { imported: Vec::new(), duplicates: Vec::new(), failed: Vec::new() }
+        Self {
+            imported: Vec::new(),
+            duplicates: Vec::new(),
+            failed: Vec::new(),
+        }
     }
 }
 
@@ -66,7 +70,10 @@ pub fn collect_files(inputs: &[PathBuf]) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for input in inputs {
         if input.is_dir() {
-            for entry in walkdir::WalkDir::new(input).follow_links(false).into_iter().filter_map(|e| e.ok())
+            for entry in walkdir::WalkDir::new(input)
+                .follow_links(false)
+                .into_iter()
+                .filter_map(|e| e.ok())
             {
                 if entry.file_type().is_file() && is_supported(entry.path()) {
                     files.push(entry.into_path());
@@ -86,7 +93,9 @@ pub fn is_supported(path: &Path) -> bool {
 }
 
 fn extension(path: &Path) -> Option<String> {
-    path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase())
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
 }
 
 fn import_one(
@@ -142,7 +151,9 @@ fn import_one(
         added_at: now_ms,
     };
     let id = library::insert(conn, &new)?;
-    library::get(conn, id)?.map(Some).ok_or_else(|| AppError::Message("inserted wallpaper not found".into()))
+    library::get(conn, id)?
+        .map(Some)
+        .ok_or_else(|| AppError::Message("inserted wallpaper not found".into()))
 }
 
 /// BLAKE3 content hash, streamed so large videos never load into memory.
@@ -163,11 +174,16 @@ pub fn hash_file(path: &Path) -> Result<String, AppError> {
 /// Decode an image and cache a JPEG thumbnail named after its content hash.
 /// Returns the absolute thumbnail path.
 pub fn generate_thumbnail(source: &Path, thumb_dir: &Path, hash: &str) -> Result<String, AppError> {
-    let image = image::ImageReader::open(source)?.with_guessed_format()?.decode()?;
-    let thumb = image.thumbnail(THUMBNAIL_MAX_EDGE, THUMBNAIL_MAX_EDGE).to_rgb8();
+    let image = image::ImageReader::open(source)?
+        .with_guessed_format()?
+        .decode()?;
+    let thumb = image
+        .thumbnail(THUMBNAIL_MAX_EDGE, THUMBNAIL_MAX_EDGE)
+        .to_rgb8();
     let output = thumb_dir.join(format!("{hash}.jpg"));
     let file = std::fs::File::create(&output)?;
-    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(file, THUMBNAIL_JPEG_QUALITY);
+    let mut encoder =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, THUMBNAIL_JPEG_QUALITY);
     encoder.encode_image(&image::DynamicImage::ImageRgb8(thumb))?;
     Ok(output.to_string_lossy().into_owned())
 }
@@ -194,7 +210,8 @@ mod tests {
     }
 
     fn write_test_png(path: &Path, color: [u8; 3]) {
-        let image = image::RgbaImage::from_pixel(8, 8, image::Rgba([color[0], color[1], color[2], 255]));
+        let image =
+            image::RgbaImage::from_pixel(8, 8, image::Rgba([color[0], color[1], color[2], 255]));
         image.save(path).unwrap();
     }
 
@@ -215,7 +232,7 @@ mod tests {
         write_test_png(&source, [200, 80, 40]);
         let conn = memory_db();
 
-        let report = import_paths(&conn, &thumb_dir, &[source.clone()], 1000).unwrap();
+        let report = import_paths(&conn, &thumb_dir, std::slice::from_ref(&source), 1000).unwrap();
         assert_eq!(report.imported.len(), 1);
         assert!(report.duplicates.is_empty());
         assert!(report.failed.is_empty());
@@ -238,7 +255,7 @@ mod tests {
         let conn = memory_db();
 
         importer_first(&conn, &thumb_dir, &source);
-        let report = import_paths(&conn, &thumb_dir, &[source.clone()], 2000).unwrap();
+        let report = import_paths(&conn, &thumb_dir, std::slice::from_ref(&source), 2000).unwrap();
         assert!(report.imported.is_empty());
         assert_eq!(report.duplicates.len(), 1);
 
