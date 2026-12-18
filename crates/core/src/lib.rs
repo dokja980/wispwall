@@ -8,6 +8,7 @@ pub mod host_protocol;
 pub mod importer;
 pub mod library;
 pub mod settings;
+pub mod startup;
 pub mod wallpaper;
 
 /// Current unix time in milliseconds.

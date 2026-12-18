@@ -1,30 +1,34 @@
 //! Windows desktop integration for the wallpaper host.
 //!
-//! The host window is parented to the `WorkerW` window that sits behind the
-//! desktop icons, so it renders as part of the desktop itself. Frames are
-//! presented through a GDI DIB section; a GPU presenter can slot in later
-//! without changing the host loop.
+//! The host creates one child window per monitor, parented to the `WorkerW`
+//! window that sits behind the desktop icons, so the wallpaper renders as
+//! part of the desktop itself. Frames are presented through a shared GDI DIB
+//! section; a GPU presenter can slot in later without changing the host loop.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::Mutex;
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{HGDIOBJ, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
-    StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HDC, HGDIOBJ, SRCCOPY,
+    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC,
+    ReleaseDC, SelectObject, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    HBITMAP, HDC, HMONITOR, SRCCOPY,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, FindWindowExW, FindWindowW,
     GetSystemMetrics, PeekMessageW, PostQuitMessage, RegisterClassW, SendMessageTimeoutW,
-    ShowWindow, TranslateMessage, MSG, PM_REMOVE, SMTO_NORMAL, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE,
-    SW_SHOW, WM_DESTROY, WNDCLASSW, WS_CHILD, WS_VISIBLE,
+    ShowWindow, TranslateMessage, MSG, PM_REMOVE, SMTO_NORMAL, SM_CXSCREEN, SM_CYSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOW, WM_DESTROY, WNDCLASSW, WS_CHILD,
+    WS_VISIBLE,
 };
 
 /// `SendMessageTimeoutW` message the shell uses to create a WorkerW window.
 const SHELL_SPAWN_WORKERW: u32 = 0x052C;
 
 static WORKERW_BEHIND_ICONS: AtomicIsize = AtomicIsize::new(0);
+static MONITOR_RECTS: Mutex<Vec<RECT>> = Mutex::new(Vec::new());
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -43,10 +47,7 @@ unsafe extern "system" fn wnd_proc(
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
-unsafe extern "system" fn find_workerw(
-    hwnd: HWND,
-    _lparam: LPARAM,
-) -> windows_sys::Win32::Foundation::BOOL {
+unsafe extern "system" fn find_workerw(hwnd: HWND, _lparam: LPARAM) -> i32 {
     let defview_class = wide("SHELLDLL_DefView");
     let workerw_class = wide("WorkerW");
     let defview = FindWindowExW(
@@ -68,24 +69,70 @@ unsafe extern "system" fn find_workerw(
     1 // continue
 }
 
-pub struct DesktopSurface {
+unsafe extern "system" fn collect_monitor(
+    _monitor: HMONITOR,
+    _dc: HDC,
+    rect: *mut RECT,
+    _data: isize,
+) -> i32 {
+    if let Some(rect) = rect.as_ref() {
+        if let Ok(mut rects) = MONITOR_RECTS.lock() {
+            rects.push(*rect);
+        }
+    }
+    1 // continue
+}
+
+/// Rectangles of the connected monitors, in virtual-screen coordinates.
+fn monitor_rects() -> Vec<RECT> {
+    {
+        let mut rects = MONITOR_RECTS.lock().expect("monitor list lock");
+        rects.clear();
+    }
+    unsafe {
+        EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(collect_monitor),
+            0,
+        );
+    }
+    let rects = MONITOR_RECTS.lock().expect("monitor list lock").clone();
+    if rects.is_empty() {
+        // Always cover at least the primary screen.
+        unsafe {
+            vec![RECT {
+                left: 0,
+                top: 0,
+                right: GetSystemMetrics(SM_CXSCREEN),
+                bottom: GetSystemMetrics(SM_CYSCREEN),
+            }]
+        }
+    } else {
+        rects
+    }
+}
+
+struct MonitorWindow {
     hwnd: HWND,
-    window_dc: HDC,
+    dc: HDC,
+}
+
+pub struct DesktopSurface {
+    windows: Vec<MonitorWindow>,
     memory_dc: HDC,
-    dib: windows_sys::Win32::Graphics::Gdi::HBITMAP,
+    dib: HBITMAP,
     old_object: HGDIOBJ,
     bits: *mut u8,
     source_width: i32,
     source_height: i32,
-    screen_width: i32,
-    screen_height: i32,
     bitmap_info: BITMAPINFO,
 }
 
-// The surface is created and used on the host's main thread only.
 impl DesktopSurface {
-    /// Create the wallpaper window behind the desktop icons.
-    pub fn attach() -> Result<Self, String> {
+    /// Create wallpaper windows on every monitor, or only on
+    /// `monitor_index` when given (used for per-monitor wallpapers).
+    pub fn attach(monitor_index: Option<u32>) -> Result<Self, String> {
         unsafe {
             let hinstance = GetModuleHandleW(std::ptr::null());
             let class_name = wide("WispwallHostWindow");
@@ -105,58 +152,68 @@ impl DesktopSurface {
             // A second registration in the same process fails harmlessly.
             RegisterClassW(&wnd_class);
 
-            let screen_width = GetSystemMetrics(SM_CXSCREEN);
-            let screen_height = GetSystemMetrics(SM_CYSCREEN);
-            if screen_width <= 0 || screen_height <= 0 {
-                return Err("cannot read the screen size".into());
-            }
-
             let parent = desktop_parent()?;
-            let hwnd = CreateWindowExW(
-                0,
-                class_name.as_ptr(),
-                window_title.as_ptr(),
-                WS_CHILD | WS_VISIBLE,
-                0,
-                0,
-                screen_width,
-                screen_height,
-                parent,
-                std::ptr::null_mut(),
-                hinstance,
-                std::ptr::null(),
-            );
-            if hwnd.is_null() {
-                return Err(format!(
-                    "cannot create the wallpaper window: {}",
-                    std::io::Error::last_os_error()
-                ));
-            }
-            ShowWindow(hwnd, SW_SHOW);
+            let rects = monitor_rects();
+            let selected: Vec<RECT> = match monitor_index {
+                Some(index) => rects
+                    .get(index as usize)
+                    .copied()
+                    .map(|rect| vec![rect])
+                    .ok_or_else(|| format!("monitor {index} does not exist"))?,
+                None => rects,
+            };
+            let origin_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            let origin_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
 
-            let window_dc = GetDC(hwnd);
-            if window_dc.is_null() {
-                return Err("cannot get the wallpaper window device context".into());
+            let mut windows = Vec::with_capacity(selected.len());
+            for rect in selected {
+                let hwnd = CreateWindowExW(
+                    0,
+                    class_name.as_ptr(),
+                    window_title.as_ptr(),
+                    WS_CHILD | WS_VISIBLE,
+                    rect.left - origin_x,
+                    rect.top - origin_y,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    parent,
+                    std::ptr::null_mut(),
+                    hinstance,
+                    std::ptr::null(),
+                );
+                if hwnd.is_null() {
+                    return Err(format!(
+                        "cannot create the wallpaper window: {}",
+                        std::io::Error::last_os_error()
+                    ));
+                }
+                ShowWindow(hwnd, SW_SHOW);
+                let dc = GetDC(hwnd);
+                if dc.is_null() {
+                    return Err("cannot get the wallpaper window device context".into());
+                }
+                windows.push(MonitorWindow { hwnd, dc });
             }
-            let memory_dc = CreateCompatibleDC(window_dc);
 
+            let memory_dc = CreateCompatibleDC(windows[0].dc);
             Ok(Self {
-                hwnd,
-                window_dc,
+                windows,
                 memory_dc,
                 dib: std::ptr::null_mut(),
                 old_object: std::ptr::null_mut(),
                 bits: std::ptr::null_mut(),
                 source_width: 0,
                 source_height: 0,
-                screen_width,
-                screen_height,
                 bitmap_info: std::mem::zeroed(),
             })
         }
     }
 
-    /// Draw one RGBA frame, scaled to fill the screen.
+    pub fn monitor_count(&self) -> usize {
+        self.windows.len()
+    }
+
+    /// Draw one RGBA frame on every monitor, scaled to fill each screen.
     pub fn present(&mut self, rgba: &[u8], width: u32, height: u32) -> Result<(), String> {
         if width == 0 || height == 0 {
             return Err("empty frame".into());
@@ -183,32 +240,60 @@ impl DesktopSurface {
                 dst[3] = 255;
             }
 
-            let drawn = StretchDIBits(
-                self.window_dc,
-                0,
-                0,
-                self.screen_width,
-                self.screen_height,
-                0,
-                0,
-                width,
-                height,
-                self.bits as *const c_void,
-                &self.bitmap_info,
-                DIB_RGB_COLORS,
-                SRCCOPY,
-            );
-            if drawn == 0 {
-                return Err("StretchDIBits failed".into());
+            for window in &self.windows {
+                let drawn = StretchDIBits(
+                    window.dc,
+                    0,
+                    0,
+                    self.screen_width_of(window),
+                    self.screen_height_of(window),
+                    0,
+                    0,
+                    width,
+                    height,
+                    self.bits as *const c_void,
+                    &self.bitmap_info,
+                    DIB_RGB_COLORS,
+                    SRCCOPY,
+                );
+                if drawn == 0 {
+                    return Err("StretchDIBits failed".into());
+                }
             }
         }
         Ok(())
     }
 
+    fn screen_width_of(&self, window: &MonitorWindow) -> i32 {
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(window.hwnd, &mut rect);
+        }
+        rect.right
+    }
+
+    fn screen_height_of(&self, window: &MonitorWindow) -> i32 {
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(window.hwnd, &mut rect);
+        }
+        rect.bottom
+    }
+
     fn recreate_buffer(&mut self, width: i32, height: i32) -> Result<(), String> {
         unsafe {
             if !self.dib.is_null() {
-                SelectObject(self.memory_dc, self.previous_object());
+                SelectObject(self.memory_dc, self.old_object);
                 DeleteObject(self.dib);
                 self.dib = std::ptr::null_mut();
             }
@@ -233,8 +318,7 @@ impl DesktopSurface {
             if dib.is_null() || bits.is_null() {
                 return Err("cannot create the frame bitmap".into());
             }
-            let old = SelectObject(self.memory_dc, dib);
-            self.old_object = old;
+            self.old_object = SelectObject(self.memory_dc, dib);
             self.dib = dib;
             self.bits = bits as *mut u8;
             self.bitmap_info = info;
@@ -244,15 +328,13 @@ impl DesktopSurface {
         Ok(())
     }
 
-    fn previous_object(&self) -> HGDIOBJ {
-        self.old_object
-    }
-
-    /// Show or hide the wallpaper window (used while a static frame stands
+    /// Show or hide the wallpaper windows (used while a static frame stands
     /// in for the live wallpaper).
     pub fn set_visible(&mut self, visible: bool) {
-        unsafe {
-            ShowWindow(self.hwnd, if visible { SW_SHOW } else { SW_HIDE });
+        for window in &self.windows {
+            unsafe {
+                ShowWindow(window.hwnd, if visible { SW_SHOW } else { SW_HIDE });
+            }
         }
     }
 
@@ -278,8 +360,10 @@ impl Drop for DesktopSurface {
             if !self.memory_dc.is_null() {
                 DeleteDC(self.memory_dc);
             }
-            if !self.window_dc.is_null() {
-                ReleaseDC(self.hwnd, self.window_dc);
+            for window in &self.windows {
+                if !window.dc.is_null() {
+                    ReleaseDC(window.hwnd, window.dc);
+                }
             }
         }
     }

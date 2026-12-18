@@ -64,6 +64,8 @@ struct Options {
     smart_performance: bool,
     /// Where static fallback frames are cached.
     cache_dir: Option<PathBuf>,
+    /// Render only on this monitor (per-monitor wallpapers).
+    monitor_index: Option<u32>,
 }
 
 fn parse_options(args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -73,6 +75,7 @@ fn parse_options(args: impl Iterator<Item = String>) -> Result<Options, String> 
     let mut pause_during_fullscreen = true;
     let mut smart_performance = true;
     let mut cache_dir = None;
+    let mut monitor_index = None;
     let mut args = args.peekable();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -114,6 +117,14 @@ fn parse_options(args: impl Iterator<Item = String>) -> Result<Options, String> 
                     args.next().ok_or("--cache-dir needs a value")?,
                 ))
             }
+            "--monitor-index" => {
+                monitor_index = Some(
+                    args.next()
+                        .ok_or("--monitor-index needs a value")?
+                        .parse()
+                        .map_err(|_| "invalid --monitor-index".to_string())?,
+                )
+            }
             // Accepted for the video stage; GIFs have no audio.
             "--volume" | "--muted" => {
                 if arg == "--volume" {
@@ -137,6 +148,7 @@ fn parse_options(args: impl Iterator<Item = String>) -> Result<Options, String> 
         pause_during_fullscreen,
         smart_performance,
         cache_dir,
+        monitor_index,
     })
 }
 
@@ -218,7 +230,7 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
         let mut media = media;
         let mut clock = clock;
         let mut policy = policy;
-        let mut surface = windows::DesktopSurface::attach()?;
+        let mut surface = windows::DesktopSurface::attach(options.monitor_index)?;
         protocol::emit(&HostEvent::Ready {
             pid: std::process::id(),
         });
@@ -319,7 +331,7 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
                         fps_cap: decision.fps_cap,
                         cpu_percent: sampler.own_cpu(),
                         memory_mb: sampler.memory_mb(),
-                        monitor_count: metrics::monitor_count(),
+                        monitor_count: surface.monitor_count() as u32,
                     },
                 });
             }
@@ -388,7 +400,7 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
 
     #[cfg(not(windows))]
     {
-        let _ = (media, clock, policy, commands);
+        let _ = (media, clock, policy, commands, options.monitor_index);
         Err("wallpaper hosting is only supported on Windows".into())
     }
 }

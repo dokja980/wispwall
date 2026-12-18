@@ -1,8 +1,15 @@
-//! Windows static wallpaper integration (Win32 + registry style).
+//! Windows static wallpaper integration (Win32 + registry style), including
+//! per-monitor wallpapers through the shell's `IDesktopWallpaper` interface.
 
 use crate::error::AppError;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
+use windows::core::HSTRING;
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+    COINIT_APARTMENTTHREADED,
+};
+use windows::Win32::UI::Shell::{DesktopWallpaper, IDesktopWallpaper, DWPOS_FILL};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETDESKWALLPAPER,
 };
@@ -61,4 +68,64 @@ fn set_style_fill() -> Result<(), AppError> {
         .set_value("TileWallpaper", &"0")
         .map_err(|e| AppError::Message(format!("cannot set wallpaper tiling: {e}")))?;
     Ok(())
+}
+
+/// Run `f` with an `IDesktopWallpaper`, managing COM init on this thread.
+fn with_desktop_wallpaper<T>(
+    f: impl FnOnce(&IDesktopWallpaper) -> windows::core::Result<T>,
+) -> Result<T, AppError> {
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // Already initialized with another threading model is fine to use,
+        // but then we must not uninitialize it.
+        let initialized_here = hr.is_ok();
+        let result = (|| -> windows::core::Result<T> {
+            let desktop: IDesktopWallpaper = CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)?;
+            f(&desktop)
+        })();
+        if initialized_here {
+            CoUninitialize();
+        }
+        result.map_err(|e| AppError::Message(format!("desktop wallpaper interface failed: {e}")))
+    }
+}
+
+fn pwstr_to_string(pointer: *mut u16) -> String {
+    if pointer.is_null() {
+        return String::new();
+    }
+    unsafe {
+        let mut length = 0usize;
+        while *pointer.add(length) != 0 {
+            length += 1;
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(pointer, length))
+    }
+}
+
+/// Device paths of the connected monitors, as named by the shell.
+pub fn list_monitor_ids() -> Result<Vec<String>, AppError> {
+    with_desktop_wallpaper(|desktop| unsafe {
+        let count = desktop.GetMonitorDevicePathCount()?;
+        let mut ids = Vec::with_capacity(count as usize);
+        for index in 0..count {
+            let path = desktop.GetMonitorDevicePathAt(index)?;
+            ids.push(pwstr_to_string(path));
+            CoTaskMemFree(Some(path as *const std::ffi::c_void));
+        }
+        Ok(ids)
+    })
+}
+
+/// Apply one wallpaper per monitor (`monitor device path`, `image path`).
+pub fn apply_static_per_monitor(assignments: &[(String, String)]) -> Result<(), AppError> {
+    with_desktop_wallpaper(|desktop| unsafe {
+        desktop.SetPosition(DWPOS_FILL)?;
+        for (monitor, path) in assignments {
+            let monitor = HSTRING::from(monitor.as_str());
+            let path = HSTRING::from(path.as_str());
+            desktop.SetWallpaper(&monitor, &path)?;
+        }
+        Ok(())
+    })
 }

@@ -9,7 +9,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 /// Every extension Wispwall can import. Static/animated images and videos.
 pub const SUPPORTED_EXTENSIONS: &[&str] = &[
@@ -121,6 +121,7 @@ pub struct LibraryQuery {
 }
 
 const SELECT_COLUMNS: &str = "id, path, name, kind, ext, width, height, file_size, thumb_path, favorite, added_at, last_used_at";
+const SELECT_COLUMNS_QUALIFIED: &str = "w.id, w.path, w.name, w.kind, w.ext, w.width, w.height, w.file_size, w.thumb_path, w.favorite, w.added_at, w.last_used_at";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Wallpaper> {
     let kind: String = row.get(3)?;
@@ -177,7 +178,202 @@ pub fn migrate(conn: &Connection) -> Result<(), AppError> {
              COMMIT;",
         )?;
     }
+    if version < 2 {
+        conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE IF NOT EXISTS collections (
+               id         INTEGER PRIMARY KEY,
+               name       TEXT NOT NULL UNIQUE,
+               created_at INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS collection_items (
+               collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+               wallpaper_id  INTEGER NOT NULL REFERENCES wallpapers(id) ON DELETE CASCADE,
+               added_at      INTEGER NOT NULL,
+               PRIMARY KEY (collection_id, wallpaper_id)
+             );
+             CREATE TABLE IF NOT EXISTS playlists (
+               id         INTEGER PRIMARY KEY,
+               name       TEXT NOT NULL UNIQUE,
+               created_at INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS playlist_items (
+               playlist_id  INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+               wallpaper_id INTEGER NOT NULL REFERENCES wallpapers(id) ON DELETE CASCADE,
+               position     INTEGER NOT NULL,
+               PRIMARY KEY (playlist_id, wallpaper_id)
+             );
+             PRAGMA user_version = 2;
+             COMMIT;",
+        )?;
+    }
     Ok(())
+}
+
+/// A named group of wallpapers (a collection) or an ordered playlist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Group {
+    pub id: i64,
+    pub name: String,
+    pub count: i64,
+    pub created_at: i64,
+}
+
+pub fn create_collection(conn: &Connection, name: &str, now: i64) -> Result<i64, AppError> {
+    conn.execute(
+        "INSERT INTO collections (name, created_at) VALUES (?1, ?2)",
+        params![name.trim(), now],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn list_collections(conn: &Connection) -> Result<Vec<Group>, AppError> {
+    let mut stmt = conn.prepare(
+        "SELECT c.id, c.name, COUNT(ci.wallpaper_id), c.created_at
+         FROM collections c LEFT JOIN collection_items ci ON ci.collection_id = c.id
+         GROUP BY c.id ORDER BY c.name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], group_from_row)?;
+    let mut groups = Vec::new();
+    for row in rows {
+        groups.push(row?);
+    }
+    Ok(groups)
+}
+
+pub fn add_to_collection(
+    conn: &Connection,
+    collection_id: i64,
+    wallpaper_id: i64,
+    now: i64,
+) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT OR IGNORE INTO collection_items (collection_id, wallpaper_id, added_at)
+         VALUES (?1, ?2, ?3)",
+        params![collection_id, wallpaper_id, now],
+    )?;
+    Ok(())
+}
+
+pub fn remove_from_collection(
+    conn: &Connection,
+    collection_id: i64,
+    wallpaper_id: i64,
+) -> Result<(), AppError> {
+    conn.execute(
+        "DELETE FROM collection_items WHERE collection_id = ?1 AND wallpaper_id = ?2",
+        params![collection_id, wallpaper_id],
+    )?;
+    Ok(())
+}
+
+pub fn delete_collection(conn: &Connection, collection_id: i64) -> Result<(), AppError> {
+    conn.execute("DELETE FROM collections WHERE id = ?1", [collection_id])?;
+    Ok(())
+}
+
+pub fn list_collection_wallpapers(
+    conn: &Connection,
+    collection_id: i64,
+) -> Result<Vec<Wallpaper>, AppError> {
+    let sql = format!(
+        "SELECT {SELECT_COLUMNS_QUALIFIED} FROM wallpapers w
+         JOIN collection_items ci ON ci.wallpaper_id = w.id
+         WHERE ci.collection_id = ?1 ORDER BY ci.added_at DESC"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([collection_id], from_row)?;
+    let mut wallpapers = Vec::new();
+    for row in rows {
+        wallpapers.push(row?);
+    }
+    Ok(wallpapers)
+}
+
+pub fn create_playlist(conn: &Connection, name: &str, now: i64) -> Result<i64, AppError> {
+    conn.execute(
+        "INSERT INTO playlists (name, created_at) VALUES (?1, ?2)",
+        params![name.trim(), now],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn list_playlists(conn: &Connection) -> Result<Vec<Group>, AppError> {
+    let mut stmt = conn.prepare(
+        "SELECT p.id, p.name, COUNT(pi.wallpaper_id), p.created_at
+         FROM playlists p LEFT JOIN playlist_items pi ON pi.playlist_id = p.id
+         GROUP BY p.id ORDER BY p.name COLLATE NOCASE",
+    )?;
+    let rows = stmt.query_map([], group_from_row)?;
+    let mut groups = Vec::new();
+    for row in rows {
+        groups.push(row?);
+    }
+    Ok(groups)
+}
+
+pub fn add_to_playlist(
+    conn: &Connection,
+    playlist_id: i64,
+    wallpaper_id: i64,
+) -> Result<(), AppError> {
+    let next: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(position), 0) + 1 FROM playlist_items WHERE playlist_id = ?1",
+        [playlist_id],
+        |row| row.get(0),
+    )?;
+    conn.execute(
+        "INSERT OR IGNORE INTO playlist_items (playlist_id, wallpaper_id, position)
+         VALUES (?1, ?2, ?3)",
+        params![playlist_id, wallpaper_id, next],
+    )?;
+    Ok(())
+}
+
+pub fn remove_from_playlist(
+    conn: &Connection,
+    playlist_id: i64,
+    wallpaper_id: i64,
+) -> Result<(), AppError> {
+    conn.execute(
+        "DELETE FROM playlist_items WHERE playlist_id = ?1 AND wallpaper_id = ?2",
+        params![playlist_id, wallpaper_id],
+    )?;
+    Ok(())
+}
+
+pub fn delete_playlist(conn: &Connection, playlist_id: i64) -> Result<(), AppError> {
+    conn.execute("DELETE FROM playlists WHERE id = ?1", [playlist_id])?;
+    Ok(())
+}
+
+/// Playlist contents in rotation order.
+pub fn list_playlist_wallpapers(
+    conn: &Connection,
+    playlist_id: i64,
+) -> Result<Vec<Wallpaper>, AppError> {
+    let sql = format!(
+        "SELECT {SELECT_COLUMNS_QUALIFIED} FROM wallpapers w
+         JOIN playlist_items pi ON pi.wallpaper_id = w.id
+         WHERE pi.playlist_id = ?1 ORDER BY pi.position ASC"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([playlist_id], from_row)?;
+    let mut wallpapers = Vec::new();
+    for row in rows {
+        wallpapers.push(row?);
+    }
+    Ok(wallpapers)
+}
+
+fn group_from_row(row: &Row<'_>) -> rusqlite::Result<Group> {
+    Ok(Group {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        count: row.get(2)?,
+        created_at: row.get(3)?,
+    })
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Wallpaper>, AppError> {
@@ -496,5 +692,104 @@ mod tests {
             Some(WallpaperKind::Video)
         );
         assert_eq!(WallpaperKind::from_extension("exe"), None);
+    }
+
+    #[test]
+    fn collections_group_wallpapers() {
+        let conn = memory_db();
+        let wallpaper = insert(
+            &conn,
+            &sample("C:/a.png", "hash-a", WallpaperKind::Static, 1),
+        )
+        .unwrap();
+        let collection = create_collection(&conn, "Nature", 10).unwrap();
+
+        add_to_collection(&conn, collection, wallpaper, 10).unwrap();
+        // Adding the same wallpaper twice is a no-op, not an error.
+        add_to_collection(&conn, collection, wallpaper, 11).unwrap();
+
+        let groups = list_collections(&conn).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].name, "Nature");
+        assert_eq!(groups[0].count, 1);
+
+        let contents = list_collection_wallpapers(&conn, collection).unwrap();
+        assert_eq!(contents.len(), 1);
+        assert_eq!(contents[0].id, wallpaper);
+
+        remove_from_collection(&conn, collection, wallpaper).unwrap();
+        assert!(list_collection_wallpapers(&conn, collection)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn deleting_a_collection_cascades() {
+        let conn = memory_db();
+        let wallpaper = insert(
+            &conn,
+            &sample("C:/a.png", "hash-a", WallpaperKind::Static, 1),
+        )
+        .unwrap();
+        let collection = create_collection(&conn, "Tmp", 10).unwrap();
+        add_to_collection(&conn, collection, wallpaper, 10).unwrap();
+        delete_collection(&conn, collection).unwrap();
+        assert!(list_collections(&conn).unwrap().is_empty());
+        // The wallpaper itself survives.
+        assert!(get(&conn, wallpaper).unwrap().is_some());
+    }
+
+    #[test]
+    fn playlists_keep_insertion_order() {
+        let conn = memory_db();
+        let first = insert(
+            &conn,
+            &sample("C:/a.png", "hash-a", WallpaperKind::Static, 1),
+        )
+        .unwrap();
+        let second = insert(
+            &conn,
+            &sample("C:/b.png", "hash-b", WallpaperKind::Static, 2),
+        )
+        .unwrap();
+        let playlist = create_playlist(&conn, "Evening", 10).unwrap();
+
+        add_to_playlist(&conn, playlist, first).unwrap();
+        add_to_playlist(&conn, playlist, second).unwrap();
+
+        let contents = list_playlist_wallpapers(&conn, playlist).unwrap();
+        assert_eq!(
+            contents.iter().map(|w| w.id).collect::<Vec<_>>(),
+            vec![first, second]
+        );
+
+        let groups = list_playlists(&conn).unwrap();
+        assert_eq!(groups[0].count, 2);
+
+        remove_from_playlist(&conn, playlist, first).unwrap();
+        assert_eq!(list_playlist_wallpapers(&conn, playlist).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn removing_a_wallpaper_cleans_up_groups() {
+        let conn = memory_db();
+        let wallpaper = insert(
+            &conn,
+            &sample("C:/a.png", "hash-a", WallpaperKind::Static, 1),
+        )
+        .unwrap();
+        let collection = create_collection(&conn, "C", 10).unwrap();
+        let playlist = create_playlist(&conn, "P", 10).unwrap();
+        add_to_collection(&conn, collection, wallpaper, 10).unwrap();
+        add_to_playlist(&conn, playlist, wallpaper).unwrap();
+
+        remove(&conn, wallpaper).unwrap();
+
+        assert!(list_collection_wallpapers(&conn, collection)
+            .unwrap()
+            .is_empty());
+        assert!(list_playlist_wallpapers(&conn, playlist)
+            .unwrap()
+            .is_empty());
     }
 }

@@ -6,8 +6,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use windows_sys::Win32::Foundation::{FILETIME, RECT};
-use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, GetSystemTimes};
 use windows_sys::Win32::UI::Shell::{
@@ -119,29 +118,4 @@ pub fn fullscreen() -> bool {
             QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
         )
     }
-}
-
-static MONITOR_COUNT: AtomicU32 = AtomicU32::new(0);
-
-unsafe extern "system" fn count_monitor(
-    _monitor: HMONITOR,
-    _dc: HDC,
-    _rect: *mut RECT,
-    _data: isize,
-) -> i32 {
-    MONITOR_COUNT.fetch_add(1, Ordering::Relaxed);
-    1 // continue enumeration
-}
-
-pub fn monitor_count() -> u32 {
-    MONITOR_COUNT.store(0, Ordering::Relaxed);
-    unsafe {
-        EnumDisplayMonitors(
-            std::ptr::null_mut(),
-            std::ptr::null(),
-            Some(count_monitor),
-            0,
-        );
-    }
-    MONITOR_COUNT.load(Ordering::Relaxed).max(1)
 }
