@@ -110,8 +110,8 @@ pub fn list_monitor_ids() -> Result<Vec<String>, AppError> {
         let mut ids = Vec::with_capacity(count as usize);
         for index in 0..count {
             let path = desktop.GetMonitorDevicePathAt(index)?;
-            ids.push(pwstr_to_string(path));
-            CoTaskMemFree(Some(path as *const std::ffi::c_void));
+            ids.push(pwstr_to_string(path.0));
+            CoTaskMemFree(Some(path.0 as *const std::ffi::c_void));
         }
         Ok(ids)
     })
