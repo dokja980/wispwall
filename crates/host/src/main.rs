@@ -263,7 +263,11 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
                         paused = false;
                         protocol::emit(&HostEvent::Resumed);
                     }
-                    HostCommand::SetFps { fps } => clock.set_fps(fps.clamp(1, 240)),
+                    HostCommand::SetFps { fps } => {
+                        let fps = fps.clamp(1, 240);
+                        clock.set_fps(fps);
+                        policy.fps = fps;
+                    }
                     HostCommand::UpdatePolicy {
                         mode,
                         fps,
@@ -304,6 +308,11 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
 
                 if next.static_fallback && !fallback_active {
                     want_fallback = true;
+                }
+                if !next.static_fallback {
+                    // Conditions cleared before a fallback frame was cached:
+                    // cancel the pending swap.
+                    want_fallback = false;
                 }
                 if !next.static_fallback && fallback_active {
                     // The live window still covers the desktop; just show it

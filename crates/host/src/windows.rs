@@ -116,6 +116,8 @@ fn monitor_rects() -> Vec<RECT> {
 struct MonitorWindow {
     hwnd: HWND,
     dc: HDC,
+    width: i32,
+    height: i32,
 }
 
 pub struct DesktopSurface {
@@ -192,7 +194,12 @@ impl DesktopSurface {
                 if dc.is_null() {
                     return Err("cannot get the wallpaper window device context".into());
                 }
-                windows.push(MonitorWindow { hwnd, dc });
+                windows.push(MonitorWindow {
+                    hwnd,
+                    dc,
+                    width: rect.right - rect.left,
+                    height: rect.bottom - rect.top,
+                });
             }
 
             let memory_dc = CreateCompatibleDC(windows[0].dc);
@@ -245,8 +252,8 @@ impl DesktopSurface {
                     window.dc,
                     0,
                     0,
-                    self.screen_width_of(window),
-                    self.screen_height_of(window),
+                    window.width,
+                    window.height,
                     0,
                     0,
                     width,
@@ -262,32 +269,6 @@ impl DesktopSurface {
             }
         }
         Ok(())
-    }
-
-    fn screen_width_of(&self, window: &MonitorWindow) -> i32 {
-        let mut rect = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(window.hwnd, &mut rect);
-        }
-        rect.right
-    }
-
-    fn screen_height_of(&self, window: &MonitorWindow) -> i32 {
-        let mut rect = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(window.hwnd, &mut rect);
-        }
-        rect.bottom
     }
 
     fn recreate_buffer(&mut self, width: i32, height: i32) -> Result<(), String> {

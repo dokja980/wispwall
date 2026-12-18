@@ -350,11 +350,6 @@ pub fn list_playlist_wallpapers(
 // ---------------------------------------------------------------- profiles
 
 #[tauri::command]
-pub fn list_profiles(state: State<'_, AppState>) -> Result<Vec<settings::Profile>, AppError> {
-    Ok(settings::load(&state.settings_path)?.profiles)
-}
-
-#[tauri::command]
 pub fn apply_profile(state: State<'_, AppState>, name: String) -> Result<AppSettings, AppError> {
     let mut persisted = settings::load(&state.settings_path)?;
     if !persisted.apply_profile(&name) {
@@ -370,14 +365,6 @@ pub fn apply_profile(state: State<'_, AppState>, name: String) -> Result<AppSett
             smart_performance: persisted.smart_performance,
         },
     );
-    Ok(persisted)
-}
-
-#[tauri::command]
-pub fn save_profile(state: State<'_, AppState>, name: String) -> Result<AppSettings, AppError> {
-    let mut persisted = settings::load(&state.settings_path)?;
-    persisted.save_profile(&name);
-    settings::save(&state.settings_path, &persisted)?;
     Ok(persisted)
 }
 

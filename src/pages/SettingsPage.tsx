@@ -61,6 +61,7 @@ function Toggle({
 export function SettingsPage({ settings, onSettingsChange, notify }: SettingsPageProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [saving, setSaving] = useState(false);
+  const [profileName, setProfileName] = useState("");
 
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(settings), [draft, settings]);
 
@@ -167,6 +168,75 @@ export function SettingsPage({ settings, onSettingsChange, notify }: SettingsPag
               <span className="mode-description">{mode.description}</span>
             </button>
           ))}
+        </div>
+        <div className="setting-row">
+          <span className="setting-text">
+            <span className="setting-label">Profiles</span>
+            <span className="setting-hint">
+              Load a preset into these settings, or save the current values as one.
+            </span>
+          </span>
+          <div className="profile-row">
+            {draft.profiles.map((profile) => (
+              <button
+                key={profile.name}
+                type="button"
+                className={`profile-chip${draft.activeProfile === profile.name ? " active" : ""}`}
+                onClick={() => {
+                  setDraft((current) => ({
+                    ...current,
+                    activeProfile: profile.name,
+                    performanceMode: profile.performanceMode,
+                    fps: profile.fps,
+                    pauseDuringFullscreen: profile.pauseDuringFullscreen,
+                    smartPerformance: profile.smartPerformance,
+                    staticFallback: profile.staticFallback,
+                  }));
+                }}
+              >
+                {profile.name}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="setting-row">
+          <span className="setting-text">
+            <span className="setting-label">Save current values as a profile</span>
+          </span>
+          <div className="inline-actions">
+            <input
+              className="search-input compact"
+              placeholder="Profile name…"
+              value={profileName}
+              onChange={(event) => setProfileName(event.target.value)}
+            />
+            <button
+              type="button"
+              className="ghost"
+              disabled={!profileName.trim()}
+              onClick={() => {
+                const name = profileName.trim();
+                setDraft((current) => {
+                  const profile = {
+                    name,
+                    performanceMode: current.performanceMode,
+                    fps: current.fps,
+                    pauseDuringFullscreen: current.pauseDuringFullscreen,
+                    smartPerformance: current.smartPerformance,
+                    staticFallback: current.staticFallback,
+                  };
+                  const profiles = [
+                    ...current.profiles.filter((p) => p.name.toLowerCase() !== name.toLowerCase()),
+                    profile,
+                  ].sort((a, b) => a.name.localeCompare(b.name));
+                  return { ...current, profiles, activeProfile: name };
+                });
+                setProfileName("");
+              }}
+            >
+              Save profile
+            </button>
+          </div>
         </div>
         <div className="setting-row">
           <span className="setting-text">

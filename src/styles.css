@@ -155,8 +155,7 @@ select {
   padding: 0 8px;
 }
 
-.version-chip,
-.status-chip {
+.version-chip {
   display: inline-block;
   padding: 3px 9px;
   border-radius: 999px;

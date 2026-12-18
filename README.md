@@ -64,7 +64,7 @@ and MSVC build tools.
 pnpm install
 pnpm tauri dev        # run the desktop app (Windows)
 pnpm build            # typecheck + build the frontend
-cargo test -p wispwall-core   # core logic tests (any OS)
+cargo test -p wispwall-core -p wispwall-host   # core logic tests (any OS)
 ```
 
 ## CI

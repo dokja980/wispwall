@@ -5,7 +5,6 @@ import type {
   HostStatus,
   ImportReport,
   LibraryQuery,
-  Profile,
   Wallpaper,
 } from "./types";
 
@@ -83,11 +82,7 @@ export const listPlaylistWallpapers = (playlistId: number) =>
 
 // Profiles
 
-export const listProfiles = () => invoke<Profile[]>("list_profiles");
-
 export const applyProfile = (name: string) => invoke<AppSettings>("apply_profile", { name });
-
-export const saveProfile = (name: string) => invoke<AppSettings>("save_profile", { name });
 
 // Monitors
 

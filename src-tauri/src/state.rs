@@ -150,9 +150,19 @@ impl HostProcess {
             .map_err(|e| AppError::Message(format!("cannot reach the wallpaper host: {e}")))
     }
 
-    /// Ask the host to exit and wait for it (it cleans up its window).
+    /// Ask the host to exit and wait for it (it cleans up its window), with a
+    /// deadline so a hung host can never freeze the app.
     pub fn stop(&mut self) {
         let _ = self.send(&HostCommand::Stop);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            match self.child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+                Err(_) => break,
+            }
+        }
+        let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }

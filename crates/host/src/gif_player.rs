@@ -86,7 +86,6 @@ impl GifPlayer {
             let (left, top) = (raw.left as usize, raw.top as usize);
             let (frame_width, frame_height) = (raw.width as usize, raw.height as usize);
             let dispose = raw.dispose;
-            let transparent = raw.transparent;
             let buffer = &raw.buffer;
 
             let stride = self.canvas_width as usize;
@@ -106,7 +105,7 @@ impl GifPlayer {
                     let alpha = buffer[src_offset + 3];
                     // Fully transparent pixels reveal the canvas below;
                     // opaque pixels replace it. Semi-transparency is blended.
-                    if alpha == 0 || Some(alpha) == transparent {
+                    if alpha == 0 {
                         continue;
                     }
                     if alpha == 255 {

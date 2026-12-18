@@ -11,9 +11,9 @@ use windows::core::PCWSTR;
 use windows::Win32::Media::MediaFoundation::{
     IMFSourceReader, MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL,
     MFMediaType_Video, MFShutdown, MFStartup, MFVideoFormat_RGB32, MFSTARTUP_FULL,
-    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_SOURCE_READERF_ENDOFSTREAM,
-    MF_SOURCE_READERF_STREAMTICK, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
-    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_VERSION,
+    MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+    MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_STREAMTICK,
+    MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_VERSION,
 };
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
@@ -29,6 +29,8 @@ pub struct VideoPlayer {
     url: Vec<u16>,
     width: u32,
     height: u32,
+    /// Row pitch in bytes; negative means bottom-up rows (the RGB32 default).
+    stride: i32,
     buffer: Vec<u8>,
     last_timestamp: Option<i64>,
     fallback_interval: Duration,
@@ -49,6 +51,7 @@ impl VideoPlayer {
             url,
             width: 0,
             height: 0,
+            stride: 0,
             buffer: Vec::new(),
             last_timestamp: None,
             fallback_interval: Duration::from_secs_f64(1.0 / fps.clamp(1, 240) as f64),
@@ -121,6 +124,17 @@ impl VideoPlayer {
             if self.width == 0 || self.height == 0 {
                 return Err("the video has invalid dimensions".into());
             }
+            // RGB32 is usually bottom-up with a padded pitch; the stride
+            // attribute tells us which (negative = bottom-up).
+            let stride = current
+                .GetUINT32(&MF_MT_DEFAULT_STRIDE)
+                .map(|value| value as i32)
+                .unwrap_or((self.width * 4) as i32);
+            self.stride = if stride == 0 {
+                (self.width * 4) as i32
+            } else {
+                stride
+            };
             self.last_timestamp = None;
             self.reader = Some(reader);
         }
@@ -168,13 +182,24 @@ impl VideoPlayer {
                     .Lock(&mut raw, None, Some(&mut length))
                     .map_err(|e| format!("cannot lock the decoded frame: {e}"))?;
             }
-            let stride = self.width as usize * 4;
-            let expected = stride * self.height as usize;
+            let row_bytes = self.width as usize * 4;
+            let pitch = self.stride.unsigned_abs() as usize;
+            let bottom_up = self.stride < 0;
+            let expected = pitch * self.height as usize;
             let available = length as usize;
             if available >= expected {
-                self.buffer.resize(expected, 0);
+                self.buffer.resize(row_bytes * self.height as usize, 0);
                 unsafe {
-                    std::ptr::copy_nonoverlapping(raw, self.buffer.as_mut_ptr(), expected);
+                    for row in 0..self.height as usize {
+                        let source_row = if bottom_up {
+                            self.height as usize - 1 - row
+                        } else {
+                            row
+                        };
+                        let source = raw.add(source_row * pitch);
+                        let destination = self.buffer.as_mut_ptr().add(row * row_bytes);
+                        std::ptr::copy_nonoverlapping(source, destination, row_bytes);
+                    }
                     let _ = media_buffer.Unlock();
                 }
             } else {

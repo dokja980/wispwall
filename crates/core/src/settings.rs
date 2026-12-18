@@ -236,6 +236,10 @@ pub fn load(path: &Path) -> Result<AppSettings, AppError> {
         Err(e) => return Err(e.into()),
     };
     match serde_json::from_slice::<AppSettings>(&bytes) {
+        Ok(settings) if settings.version > SETTINGS_VERSION => Err(AppError::InvalidSettings(format!(
+            "settings version {} is newer than this app supports ({SETTINGS_VERSION}); update Wispwall",
+            settings.version
+        ))),
         Ok(settings) if settings.validate().is_ok() => Ok(settings),
         _ => {
             let backup = path.with_extension(format!("json.corrupt-{}", crate::unix_millis()));
@@ -346,6 +350,23 @@ mod tests {
         assert!(
             quarantined,
             "corrupt settings file should be kept for inspection"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn newer_settings_file_is_kept_not_quarantined() {
+        let dir = temp_dir("newer");
+        let path = dir.join("settings.json");
+        let settings = AppSettings {
+            version: SETTINGS_VERSION + 1,
+            ..Default::default()
+        };
+        std::fs::write(&path, serde_json::to_vec(&settings).unwrap()).unwrap();
+        assert!(load(&path).is_err());
+        assert!(
+            path.exists(),
+            "a newer settings file must never be moved away"
         );
         std::fs::remove_dir_all(dir).unwrap();
     }
