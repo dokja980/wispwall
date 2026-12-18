@@ -77,11 +77,14 @@ cargo test -p wispwall-core -p wispwall-host   # core logic tests (any OS)
 
 ## Roadmap
 
-1. **Phase 1 – Foundation** – architecture, library, import, static wallpapers, settings, UI. *(in progress)*
-2. **Phase 2 – Live wallpapers** – GIF/video playback, hardware decode, playback controls.
-3. **Phase 3 – Smart performance** – fullscreen detection, resource-aware FPS, static fallback.
-4. **Phase 4 – Advanced** – multi-monitor, playlists, profiles, collections, tray, startup.
-5. **Phase 5 – Polish** – UI refinement, benchmarks, installer, portable build, docs.
+1. **Phase 1 – Foundation** – architecture, library, import, static wallpapers, settings, UI. *(done)*
+2. **Phase 2 – Live wallpapers** – GIF/video playback, hardware decode, playback controls. *(done; audio pending)*
+3. **Phase 3 – Smart performance** – fullscreen detection, resource-aware FPS, static fallback. *(done)*
+4. **Phase 4 – Advanced** – multi-monitor, playlists, profiles, collections, tray, startup. *(done)*
+5. **Phase 5 – Polish** – UI refinement, benchmarks, installer, portable build, docs. *(installer + portable + docs done; hardware benchmarks pending)*
+
+Remaining known work: audio for video wallpapers, on-hardware verification
+(`docs/TESTING.md`), and measured performance numbers (`PERFORMANCE.md`).
 
 ## License
 
