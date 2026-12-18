@@ -20,6 +20,8 @@ pub struct AppState {
     pub thumb_dir: PathBuf,
     /// Directory for static fallback frames and other caches.
     pub cache_dir: PathBuf,
+    /// Directory for the wallpaper-host log.
+    pub log_dir: PathBuf,
     /// Running live-wallpaper host, if any.
     pub host: Mutex<Option<HostProcess>>,
 }
@@ -35,12 +37,15 @@ impl AppState {
         std::fs::create_dir_all(&thumb_dir)?;
         let cache_dir = data_dir.join("cache");
         std::fs::create_dir_all(&cache_dir)?;
+        let log_dir = data_dir.join("logs");
+        std::fs::create_dir_all(&log_dir)?;
         let db = wispwall_core::library::open(&data_dir.join("library.db"))?;
         Ok(Self {
             db: Mutex::new(db),
             settings_path: data_dir.join("settings.json"),
             thumb_dir,
             cache_dir,
+            log_dir,
             host: Mutex::new(None),
         })
     }
@@ -59,6 +64,7 @@ pub struct HostProcess {
     child: Child,
     stdin: ChildStdin,
     status: Arc<Mutex<Option<HostStatus>>>,
+    last_error: Arc<Mutex<Option<String>>>,
 }
 
 impl HostProcess {
@@ -67,6 +73,7 @@ impl HostProcess {
         policy: &HostPolicy,
         volume: u8,
         cache_dir: &Path,
+        log_dir: &Path,
     ) -> Result<Self, AppError> {
         let exe_dir = std::env::current_exe()
             .map_err(|e| AppError::Message(format!("cannot locate the app executable: {e}")))?
@@ -85,6 +92,15 @@ impl HostProcess {
             PerformanceMode::Balanced => "balanced",
             PerformanceMode::Performance => "performance",
         };
+
+        // Keep the host's stderr: it is the only window into a failing run.
+        let log_path = log_dir.join("host.log");
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .map_err(|e| AppError::Message(format!("cannot open the host log: {e}")))?;
+
         let mut child = Command::new(&host_path)
             .arg("--wallpaper")
             .arg(wallpaper_path)
@@ -106,7 +122,7 @@ impl HostProcess {
             .arg(cache_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::from(log))
             .spawn()
             .map_err(|e| AppError::Message(format!("cannot start the wallpaper host: {e}")))?;
         let stdin = child.stdin.take().ok_or_else(|| {
@@ -119,15 +135,25 @@ impl HostProcess {
 
         // Consume status events on a side thread; the UI polls the latest.
         let status: Arc<Mutex<Option<HostStatus>>> = Arc::new(Mutex::new(None));
-        let shared = Arc::clone(&status);
+        let last_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let shared_status = Arc::clone(&status);
+        let shared_error = Arc::clone(&last_error);
         std::thread::spawn(move || {
             use std::io::BufRead;
             for line in std::io::BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
-                if let Ok(HostEvent::Status { status }) = serde_json::from_str::<HostEvent>(&line) {
-                    if let Ok(mut current) = shared.lock() {
-                        *current = Some(status);
+                match serde_json::from_str::<HostEvent>(&line) {
+                    Ok(HostEvent::Status { status }) => {
+                        if let Ok(mut current) = shared_status.lock() {
+                            *current = Some(status);
+                        }
                     }
+                    Ok(HostEvent::Error { message }) => {
+                        if let Ok(mut current) = shared_error.lock() {
+                            *current = Some(message);
+                        }
+                    }
+                    _ => {}
                 }
             }
         });
@@ -136,11 +162,24 @@ impl HostProcess {
             child,
             stdin,
             status,
+            last_error,
         })
     }
 
     pub fn status(&self) -> Option<HostStatus> {
         self.status.lock().ok().and_then(|status| status.clone())
+    }
+
+    pub fn last_error(&self) -> Option<String> {
+        self.last_error.lock().ok().and_then(|error| error.clone())
+    }
+
+    /// Exit code when the host process has already ended.
+    pub fn exited(&mut self) -> Option<i32> {
+        match self.child.try_wait() {
+            Ok(Some(status)) => status.code(),
+            _ => None,
+        }
     }
 
     pub fn send(&mut self, command: &HostCommand) -> Result<(), AppError> {

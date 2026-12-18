@@ -10,6 +10,9 @@
 // The render loop only runs on Windows; on other platforms these modules are
 // exercised by the unit tests instead.
 #![cfg_attr(not(windows), allow(dead_code))]
+// A wallpaper host must never show a console window. Logs go to stderr,
+// which the app redirects into a log file.
+#![windows_subsystem = "windows"]
 
 mod clock;
 mod gif_player;
@@ -231,6 +234,14 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
         let mut clock = clock;
         let mut policy = policy;
         let mut surface = windows::DesktopSurface::attach(options.monitor_index)?;
+        eprintln!(
+            "host: desktop attached ({} window(s)), mode {:?}, fps {}, pause-fullscreen {}, smart {}",
+            surface.monitor_count(),
+            policy.mode,
+            policy.fps,
+            policy.pause_during_fullscreen,
+            policy.smart_performance
+        );
         protocol::emit(&HostEvent::Ready {
             pid: std::process::id(),
         });
@@ -306,6 +317,17 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
                 };
                 let next = performance::decide(&input, &policy);
 
+                if next.render != decision.render || next.fps_cap != decision.fps_cap {
+                    eprintln!(
+                        "host: policy -> render {}, fps {}, reason {:?}, fullscreen {}, on-ac {}, battery-saver {}",
+                        next.render,
+                        next.fps_cap,
+                        next.pause_reason,
+                        input.fullscreen,
+                        input.on_ac,
+                        input.battery_saver
+                    );
+                }
                 if next.static_fallback && !fallback_active {
                     want_fallback = true;
                 }

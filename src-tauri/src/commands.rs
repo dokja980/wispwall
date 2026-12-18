@@ -153,6 +153,7 @@ pub(crate) fn apply_wallpaper_core(state: &AppState, id: i64) -> Result<(), AppE
                 &policy,
                 persisted.volume,
                 &state.cache_dir,
+                &state.log_dir,
             )?);
         }
     }
@@ -186,12 +187,25 @@ pub fn resume_host(state: State<'_, AppState>) -> Result<(), AppError> {
 }
 
 /// Latest status reported by the host (None when no live wallpaper runs).
+/// Returns an error with details when the host process has died.
 #[tauri::command]
 pub fn get_host_status(
     state: State<'_, AppState>,
 ) -> Result<Option<wispwall_core::host_protocol::HostStatus>, AppError> {
-    let host = lock_host(&state)?;
-    Ok(host.as_ref().and_then(|process| process.status()))
+    let mut host = lock_host(&state)?;
+    let Some(process) = host.as_mut() else {
+        return Ok(None);
+    };
+    if let Some(code) = process.exited() {
+        let detail = process
+            .last_error()
+            .map(|error| format!(": {error}"))
+            .unwrap_or_default();
+        return Err(AppError::Message(format!(
+            "the wallpaper host exited with code {code}{detail}. Its log is in %APPDATA%\\com.wispwall.app\\logs\\host.log"
+        )));
+    }
+    Ok(process.status())
 }
 
 pub(crate) fn send_to_running_host(
@@ -451,6 +465,7 @@ pub fn apply_monitor_wallpapers(state: State<'_, AppState>) -> Result<(), AppErr
             &policy,
             persisted.volume,
             &state.cache_dir,
+            &state.log_dir,
         )?);
     }
     Ok(())

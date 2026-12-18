@@ -33,12 +33,15 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 export function PerformancePage({ settings, notify }: PerformancePageProps) {
   const [status, setStatus] = useState<HostStatus | null>(null);
   const [checked, setChecked] = useState(false);
+  const [hostError, setHostError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       setStatus(await getHostStatus());
-    } catch {
+      setHostError(null);
+    } catch (error) {
       setStatus(null);
+      setHostError(String(error));
     } finally {
       setChecked(true);
     }
@@ -77,7 +80,12 @@ export function PerformancePage({ settings, notify }: PerformancePageProps) {
         <span className={`mode-chip mode-${mode}`}>{MODE_LABELS[mode]} mode</span>
       </header>
 
-      {!running && checked ? (
+      {hostError ? (
+        <div className="empty-state">
+          <div className="empty-title">The live wallpaper stopped</div>
+          <p>{hostError}</p>
+        </div>
+      ) : !running && checked ? (
         <div className="empty-state">
           <div className="empty-title">No live wallpaper is running</div>
           <p>Apply a GIF or video from My Wallpapers to see live performance data.</p>
@@ -133,7 +141,7 @@ export function PerformancePage({ settings, notify }: PerformancePageProps) {
             </div>
             <p className="setting-hint">
               Numbers come from the wallpaper host process itself. Change the performance mode and FPS
-              in Settings.
+              in Settings. Host log: %APPDATA%\com.wispwall.app\logs\host.log
             </p>
           </div>
         </>

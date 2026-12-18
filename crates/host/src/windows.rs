@@ -156,6 +156,14 @@ impl DesktopSurface {
 
             let parent = desktop_parent()?;
             let rects = monitor_rects();
+            eprintln!(
+                "host: {} monitor(s): {:?}",
+                rects.len(),
+                rects
+                    .iter()
+                    .map(|r| (r.left, r.top, r.right - r.left, r.bottom - r.top))
+                    .collect::<Vec<_>>()
+            );
             let selected: Vec<RECT> = match monitor_index {
                 Some(index) => rects
                     .get(index as usize)
@@ -359,13 +367,23 @@ fn desktop_parent() -> Result<HWND, String> {
             return Err("cannot find the desktop (Progman) window".into());
         }
 
-        // Ask the shell to split its desktop into WorkerW windows.
+        // Ask the shell to split its desktop into WorkerW windows. Windows
+        // versions differ in which variant they honor, so send both.
         let mut result: usize = 0;
         SendMessageTimeoutW(
             progman,
             SHELL_SPAWN_WORKERW,
             0xD,
             0x1,
+            SMTO_NORMAL,
+            1000,
+            &mut result,
+        );
+        SendMessageTimeoutW(
+            progman,
+            SHELL_SPAWN_WORKERW,
+            0xD,
+            0x0,
             SMTO_NORMAL,
             1000,
             &mut result,
@@ -377,8 +395,10 @@ fn desktop_parent() -> Result<HWND, String> {
         if workerw.is_null() {
             // Some Windows builds do not expose WorkerW; the desktop window
             // itself still accepts children.
+            eprintln!("host: no WorkerW behind the icons, using Progman as parent");
             return Ok(progman);
         }
+        eprintln!("host: WorkerW behind the icons found");
         Ok(workerw)
     }
 }
