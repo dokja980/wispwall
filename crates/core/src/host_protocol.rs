@@ -5,6 +5,7 @@
 //! [`HostEvent`] lines to stdout. Keeping the protocol in a plain module makes
 //! it unit-testable on any platform.
 
+use crate::settings::PerformanceMode;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,12 +14,41 @@ pub enum HostCommand {
     Pause,
     Resume,
     Stop,
-    SetVolume { volume: u8 },
-    SetMuted { muted: bool },
-    SetFps { fps: u32 },
+    SetVolume {
+        volume: u8,
+    },
+    SetMuted {
+        muted: bool,
+    },
+    SetFps {
+        fps: u32,
+    },
+    /// Replace the whole performance policy at once.
+    UpdatePolicy {
+        mode: PerformanceMode,
+        fps: u32,
+        pause_during_fullscreen: bool,
+        smart_performance: bool,
+    },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Live state reported by the wallpaper host once per second while it runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct HostStatus {
+    pub paused: bool,
+    pub pause_reason: Option<String>,
+    pub fullscreen: bool,
+    pub fallback_active: bool,
+    pub fps_cap: u32,
+    /// CPU usage of the host process itself (percent of one core).
+    pub cpu_percent: f32,
+    /// Working set of the host process in megabytes.
+    pub memory_mb: f32,
+    pub monitor_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum HostEvent {
     Ready { pid: u32 },
@@ -26,6 +56,7 @@ pub enum HostEvent {
     Resumed,
     Stopped,
     Error { message: String },
+    Status { status: HostStatus },
 }
 
 pub fn parse_command(line: &str) -> Option<HostCommand> {
@@ -77,6 +108,17 @@ mod tests {
             parse_command(r#"{"cmd":"set_fps","fps":60}"#),
             Some(HostCommand::SetFps { fps: 60 })
         );
+        assert_eq!(
+            parse_command(
+                r#"{"cmd":"update_policy","mode":"batterySaver","fps":30,"pause_during_fullscreen":true,"smart_performance":false}"#
+            ),
+            Some(HostCommand::UpdatePolicy {
+                mode: crate::settings::PerformanceMode::BatterySaver,
+                fps: 30,
+                pause_during_fullscreen: true,
+                smart_performance: false,
+            })
+        );
     }
 
     #[test]
@@ -97,6 +139,18 @@ mod tests {
             HostEvent::Stopped,
             HostEvent::Error {
                 message: "boom".into(),
+            },
+            HostEvent::Status {
+                status: HostStatus {
+                    paused: true,
+                    pause_reason: Some("fullscreen".into()),
+                    fullscreen: true,
+                    fallback_active: true,
+                    fps_cap: 15,
+                    cpu_percent: 2.5,
+                    memory_mb: 42.0,
+                    monitor_count: 2,
+                },
             },
         ] {
             let line = encode_event(&event);

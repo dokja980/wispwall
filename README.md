@@ -29,7 +29,11 @@ Honest status, updated as work lands. "Implemented" means the code exists;
 | Video wallpapers (Media Foundation decode) | Implemented | Windows CI compiles; **not yet run on Windows hardware** |
 | Playback controls (pause/resume/stop, FPS cap) | Implemented | Protocol + pacing unit tested |
 | Audio for video wallpapers | Not yet | Media engine audio output – later Phase 2 increment |
-| Fullscreen detection, smart performance, static fallback | Not yet | Planned – Phase 3 |
+| Performance modes (Battery Saver / Balanced / Performance) | Implemented | Policy unit tested |
+| Fullscreen detection + auto pause | Implemented | Policy unit tested; Win32 query compiles on Windows CI |
+| Adaptive FPS under system/host load | Implemented | Policy unit tested |
+| Static fallback (cached frame, auto restore) | Implemented | Windows CI compiles; **not yet run on Windows hardware** |
+| Performance dashboard (host status) | Implemented | UI typechecked; values come from the host process |
 | Multi-monitor, playlists, profiles, tray, startup | Not yet | Planned – Phase 4 |
 | Installer / portable build | Not yet | Planned – Phase 5 |
 

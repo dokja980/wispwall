@@ -6,6 +6,7 @@ import { Toast, type ToastMessage } from "./components/Toast";
 import { AboutPage } from "./pages/AboutPage";
 import { HomePage } from "./pages/HomePage";
 import { LibraryPage } from "./pages/LibraryPage";
+import { PerformancePage } from "./pages/PerformancePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import type { AppSettings, ImportReport, Theme } from "./types";
 
@@ -108,6 +109,7 @@ export default function App() {
             notify={notify}
           />
         )}
+        {page === "performance" && <PerformancePage settings={settings} notify={notify} />}
         {page === "settings" &&
           (settings ? (
             <SettingsPage settings={settings} onSettingsChange={setSettings} notify={notify} />

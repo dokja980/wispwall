@@ -1,4 +1,4 @@
-export type PageId = "home" | "library" | "settings" | "about";
+export type PageId = "home" | "library" | "performance" | "settings" | "about";
 
 interface SidebarProps {
   page: PageId;
@@ -8,6 +8,11 @@ interface SidebarProps {
 const ITEMS: Array<{ id: PageId; label: string; icon: string }> = [
   { id: "home", label: "Home", icon: "M3 10.5 12 3l9 7.5V21h-6v-6h-6v6H3z" },
   { id: "library", label: "My Wallpapers", icon: "M3 5h8v6H3zm10 0h8v6h-8zM3 13h8v6H3zm10 0h8v6h-8z" },
+  {
+    id: "performance",
+    label: "Performance",
+    icon: "M12 3a9 9 0 0 0-9 9h4.5a4.5 4.5 0 1 1 9 0H21a9 9 0 0 0-9-9zm0 6a3 3 0 0 0-3 3c0 1 .5 1.9 1.2 2.5l6.6-6.6A3 3 0 0 0 12 9z",
+  },
   {
     id: "settings",
     label: "Settings",

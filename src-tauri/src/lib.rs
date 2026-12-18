@@ -26,6 +26,7 @@ pub fn run() {
             commands::stop_host,
             commands::pause_host,
             commands::resume_host,
+            commands::get_host_status,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Wispwall");

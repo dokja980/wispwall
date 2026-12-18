@@ -4358,6 +4358,7 @@ name = "wispwall-host"
 version = "0.1.0"
 dependencies = [
  "gif 0.13.3",
+ "image",
  "serde",
  "serde_json",
  "windows 0.58.0",

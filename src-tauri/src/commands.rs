@@ -17,7 +17,7 @@ use wispwall_core::library::{self, LibraryQuery, Wallpaper, WallpaperKind};
 use wispwall_core::settings::{self, AppSettings};
 use wispwall_core::wallpaper;
 
-use crate::state::{AppState, HostProcess};
+use crate::state::{AppState, HostPolicy, HostProcess};
 
 fn lock_db<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Connection>, AppError> {
     state
@@ -37,6 +37,16 @@ pub fn save_settings(
     settings: AppSettings,
 ) -> Result<AppSettings, AppError> {
     settings::save(&state.settings_path, &settings)?;
+    // Keep a running wallpaper host in sync with the new policy.
+    let mut host = lock_host(&state)?;
+    if let Some(process) = host.as_mut() {
+        let _ = process.send(&HostCommand::UpdatePolicy {
+            mode: settings.performance_mode,
+            fps: settings.fps,
+            pause_during_fullscreen: settings.pause_during_fullscreen,
+            smart_performance: settings.smart_performance,
+        });
+    }
     Ok(settings)
 }
 
@@ -122,10 +132,17 @@ pub fn apply_wallpaper(state: State<'_, AppState>, id: i64) -> Result<(), AppErr
             if let Some(mut existing) = host.take() {
                 existing.stop();
             }
+            let policy = HostPolicy {
+                mode: persisted.performance_mode,
+                fps: persisted.fps,
+                pause_during_fullscreen: persisted.pause_during_fullscreen,
+                smart_performance: persisted.smart_performance,
+            };
             *host = Some(HostProcess::spawn(
                 &wallpaper_item.path,
-                persisted.fps,
+                &policy,
                 persisted.volume,
+                &state.cache_dir,
             )?);
         }
     }
@@ -156,6 +173,15 @@ pub fn pause_host(state: State<'_, AppState>) -> Result<(), AppError> {
 #[tauri::command]
 pub fn resume_host(state: State<'_, AppState>) -> Result<(), AppError> {
     send_to_host(&state, &HostCommand::Resume)
+}
+
+/// Latest status reported by the host (None when no live wallpaper runs).
+#[tauri::command]
+pub fn get_host_status(
+    state: State<'_, AppState>,
+) -> Result<Option<wispwall_core::host_protocol::HostStatus>, AppError> {
+    let host = lock_host(&state)?;
+    Ok(host.as_ref().and_then(|process| process.status()))
 }
 
 fn send_to_host(state: &State<'_, AppState>, command: &HostCommand) -> Result<(), AppError> {

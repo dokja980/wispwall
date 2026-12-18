@@ -1,14 +1,15 @@
 //! Shared application state managed by Tauri.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use rusqlite::Connection;
 use tauri::{AppHandle, Manager};
 use wispwall_core::error::AppError;
-use wispwall_core::host_protocol::HostCommand;
+use wispwall_core::host_protocol::{HostCommand, HostEvent, HostStatus};
+use wispwall_core::settings::PerformanceMode;
 
 pub struct AppState {
     /// SQLite connection to the wallpaper library.
@@ -17,6 +18,8 @@ pub struct AppState {
     pub settings_path: PathBuf,
     /// Directory holding cached thumbnails.
     pub thumb_dir: PathBuf,
+    /// Directory for static fallback frames and other caches.
+    pub cache_dir: PathBuf,
     /// Running live-wallpaper host, if any.
     pub host: Mutex<Option<HostProcess>>,
 }
@@ -30,24 +33,41 @@ impl AppState {
         std::fs::create_dir_all(&data_dir)?;
         let thumb_dir = data_dir.join("thumbnails");
         std::fs::create_dir_all(&thumb_dir)?;
+        let cache_dir = data_dir.join("cache");
+        std::fs::create_dir_all(&cache_dir)?;
         let db = wispwall_core::library::open(&data_dir.join("library.db"))?;
         Ok(Self {
             db: Mutex::new(db),
             settings_path: data_dir.join("settings.json"),
             thumb_dir,
+            cache_dir,
             host: Mutex::new(None),
         })
     }
+}
+
+/// The policy the host should run with, derived from persisted settings.
+pub struct HostPolicy {
+    pub mode: PerformanceMode,
+    pub fps: u32,
+    pub pause_during_fullscreen: bool,
+    pub smart_performance: bool,
 }
 
 /// Handle to the separate wallpaper host process that renders live wallpapers.
 pub struct HostProcess {
     child: Child,
     stdin: ChildStdin,
+    status: Arc<Mutex<Option<HostStatus>>>,
 }
 
 impl HostProcess {
-    pub fn spawn(wallpaper_path: &str, fps: u32, volume: u8) -> Result<Self, AppError> {
+    pub fn spawn(
+        wallpaper_path: &str,
+        policy: &HostPolicy,
+        volume: u8,
+        cache_dir: &Path,
+    ) -> Result<Self, AppError> {
         let exe_dir = std::env::current_exe()
             .map_err(|e| AppError::Message(format!("cannot locate the app executable: {e}")))?
             .parent()
@@ -60,22 +80,67 @@ impl HostProcess {
                 host_path.display()
             )));
         }
+        let mode = match policy.mode {
+            PerformanceMode::BatterySaver => "batterySaver",
+            PerformanceMode::Balanced => "balanced",
+            PerformanceMode::Performance => "performance",
+        };
         let mut child = Command::new(&host_path)
             .arg("--wallpaper")
             .arg(wallpaper_path)
             .arg("--fps")
-            .arg(fps.to_string())
+            .arg(policy.fps.to_string())
             .arg("--volume")
             .arg(volume.to_string())
+            .arg("--performance-mode")
+            .arg(mode)
+            .arg("--pause-fullscreen")
+            .arg(if policy.pause_during_fullscreen {
+                "1"
+            } else {
+                "0"
+            })
+            .arg("--smart-performance")
+            .arg(if policy.smart_performance { "1" } else { "0" })
+            .arg("--cache-dir")
+            .arg(cache_dir)
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| AppError::Message(format!("cannot start the wallpaper host: {e}")))?;
         let stdin = child.stdin.take().ok_or_else(|| {
             AppError::Message("cannot open the wallpaper host control pipe".into())
         })?;
-        Ok(Self { child, stdin })
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| AppError::Message("cannot read the wallpaper host status".into()))?;
+
+        // Consume status events on a side thread; the UI polls the latest.
+        let status: Arc<Mutex<Option<HostStatus>>> = Arc::new(Mutex::new(None));
+        let shared = Arc::clone(&status);
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if let Ok(HostEvent::Status { status }) = serde_json::from_str::<HostEvent>(&line) {
+                    if let Ok(mut current) = shared.lock() {
+                        *current = Some(status);
+                    }
+                }
+            }
+        });
+
+        Ok(Self {
+            child,
+            stdin,
+            status,
+        })
+    }
+
+    pub fn status(&self) -> Option<HostStatus> {
+        self.status.lock().ok().and_then(|status| status.clone())
     }
 
     pub fn send(&mut self, command: &HostCommand) -> Result<(), AppError> {

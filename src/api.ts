@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  HostStatus,
   ImportReport,
   LibraryQuery,
   Wallpaper,
@@ -40,3 +41,5 @@ export const stopHost = () => invoke<void>("stop_host");
 export const pauseHost = () => invoke<void>("pause_host");
 
 export const resumeHost = () => invoke<void>("resume_host");
+
+export const getHostStatus = () => invoke<HostStatus | null>("get_host_status");

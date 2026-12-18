@@ -47,6 +47,17 @@ export interface AppSettings {
 
 export type SortKey = "name" | "addedAt" | "kind" | "lastUsedAt";
 
+export interface HostStatus {
+  paused: boolean;
+  pauseReason: string | null;
+  fullscreen: boolean;
+  fallbackActive: boolean;
+  fpsCap: number;
+  cpuPercent: number;
+  memoryMb: number;
+  monitorCount: number;
+}
+
 export interface LibraryQuery {
   search?: string | null;
   kind?: WallpaperKind | null;

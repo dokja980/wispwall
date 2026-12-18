@@ -721,6 +721,38 @@ input[type="range"] {
   accent-color: var(--accent);
 }
 
+/* ------------------------------------------------------------------ performance */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.stat-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 620;
+}
+
+.stat-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+
 /* ------------------------------------------------------------------ about */
 .about-card {
   display: flex;

@@ -17,8 +17,8 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, FindWindowExW, FindWindowW,
     GetSystemMetrics, PeekMessageW, PostQuitMessage, RegisterClassW, SendMessageTimeoutW,
-    ShowWindow, TranslateMessage, MSG, PM_REMOVE, SMTO_NORMAL, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
-    WM_DESTROY, WNDCLASSW, WS_CHILD, WS_VISIBLE,
+    ShowWindow, TranslateMessage, MSG, PM_REMOVE, SMTO_NORMAL, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE,
+    SW_SHOW, WM_DESTROY, WNDCLASSW, WS_CHILD, WS_VISIBLE,
 };
 
 /// `SendMessageTimeoutW` message the shell uses to create a WorkerW window.
@@ -246,6 +246,14 @@ impl DesktopSurface {
 
     fn previous_object(&self) -> HGDIOBJ {
         self.old_object
+    }
+
+    /// Show or hide the wallpaper window (used while a static frame stands
+    /// in for the live wallpaper).
+    pub fn set_visible(&mut self, visible: bool) {
+        unsafe {
+            ShowWindow(self.hwnd, if visible { SW_SHOW } else { SW_HIDE });
+        }
     }
 
     /// Process pending window messages so the desktop stays responsive.
