@@ -4,8 +4,6 @@
 //! Everything here is cheap: the sampler only runs once per second from the
 //! host's maintenance tick, and fullscreen detection is one shell query.
 
-use std::sync::atomic::{AtomicU32, Ordering};
-
 use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes, GetSystemTimes};
