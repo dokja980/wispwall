@@ -13,7 +13,7 @@ export function AboutPage() {
           <div className="brand-mark large" aria-hidden="true" />
           <div>
             <h2>Wispwall</h2>
-            <p className="about-version">Version 0.1.0 · Phase 1 foundation</p>
+            <p className="about-version">Version 0.5.0</p>
           </div>
         </div>
 

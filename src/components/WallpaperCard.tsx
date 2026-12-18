@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getThumbnail } from "../api";
-import type { Wallpaper } from "../types";
+import type { Group, Wallpaper } from "../types";
 
 interface WallpaperCardProps {
   wallpaper: Wallpaper;
@@ -8,6 +8,10 @@ interface WallpaperCardProps {
   onFavorite: (wallpaper: Wallpaper) => void;
   onRemove: (wallpaper: Wallpaper) => void;
   onOpenLocation: (wallpaper: Wallpaper) => void;
+  collections?: Group[];
+  playlists?: Group[];
+  onAddToCollection?: (wallpaper: Wallpaper, collectionId: number) => void;
+  onAddToPlaylist?: (wallpaper: Wallpaper, playlistId: number) => void;
 }
 
 export function formatBytes(bytes: number): string {
@@ -28,6 +32,10 @@ export function WallpaperCard({
   onFavorite,
   onRemove,
   onOpenLocation,
+  collections = [],
+  playlists = [],
+  onAddToCollection,
+  onAddToPlaylist,
 }: WallpaperCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<string | null>(null);
@@ -119,6 +127,34 @@ export function WallpaperCard({
                 <button type="button" onClick={() => { onOpenLocation(wallpaper); setMenuOpen(false); }}>
                   Open file location
                 </button>
+                {collections.length > 0 && onAddToCollection && (
+                  <>
+                    <div className="context-menu-label">Add to collection</div>
+                    {collections.map((collection) => (
+                      <button
+                        key={`c-${collection.id}`}
+                        type="button"
+                        onClick={() => { onAddToCollection(wallpaper, collection.id); setMenuOpen(false); }}
+                      >
+                        {collection.name}
+                      </button>
+                    ))}
+                  </>
+                )}
+                {playlists.length > 0 && onAddToPlaylist && (
+                  <>
+                    <div className="context-menu-label">Add to playlist</div>
+                    {playlists.map((playlist) => (
+                      <button
+                        key={`p-${playlist.id}`}
+                        type="button"
+                        onClick={() => { onAddToPlaylist(wallpaper, playlist.id); setMenuOpen(false); }}
+                      >
+                        {playlist.name}
+                      </button>
+                    ))}
+                  </>
+                )}
                 <button type="button" className="danger" onClick={() => { onRemove(wallpaper); setMenuOpen(false); }}>
                   Remove from library
                 </button>

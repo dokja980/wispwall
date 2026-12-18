@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { applyWallpaper, getActiveWallpaper, getThumbnail, listWallpapers, openInExplorer, pauseHost, removeWallpaper, resumeHost, setFavorite, stopHost } from "../api";
+import { applyProfile, applyWallpaper, getActiveWallpaper, getThumbnail, listWallpapers, openInExplorer, pauseHost, removeWallpaper, resumeHost, setFavorite, stopHost } from "../api";
 import { WallpaperCard } from "../components/WallpaperCard";
 import type { ToastMessage } from "../components/Toast";
 import type { AppSettings, Wallpaper } from "../types";
@@ -9,6 +9,7 @@ interface HomePageProps {
   libraryRefresh: number;
   onNavigate: (page: "library") => void;
   notify: (text: string, kind?: ToastMessage["kind"]) => void;
+  onSettingsChange: (settings: AppSettings) => void;
 }
 
 const MODE_LABELS: Record<string, string> = {
@@ -17,7 +18,7 @@ const MODE_LABELS: Record<string, string> = {
   performance: "Performance",
 };
 
-export function HomePage({ settings, libraryRefresh, onNavigate, notify }: HomePageProps) {
+export function HomePage({ settings, libraryRefresh, onNavigate, notify, onSettingsChange }: HomePageProps) {
   const [active, setActive] = useState<Wallpaper | null>(null);
   const [activeThumb, setActiveThumb] = useState<string | null>(null);
   const [recent, setRecent] = useState<Wallpaper[]>([]);
@@ -87,6 +88,16 @@ export function HomePage({ settings, libraryRefresh, onNavigate, notify }: HomeP
     }
   };
 
+  const handleProfile = async (name: string) => {
+    try {
+      const updated = await applyProfile(name);
+      onSettingsChange(updated);
+      notify(`Profile "${name}" applied`, "success");
+    } catch (error) {
+      notify(String(error), "error");
+    }
+  };
+
   return (
     <div className="page">
       <header className="page-header">
@@ -100,6 +111,22 @@ export function HomePage({ settings, libraryRefresh, onNavigate, notify }: HomeP
           </span>
         )}
       </header>
+
+      {settings && settings.profiles.length > 0 && (
+        <div className="profile-row">
+          {settings.profiles.map((profile) => (
+            <button
+              key={profile.name}
+              type="button"
+              className={`profile-chip${settings.activeProfile === profile.name ? " active" : ""}`}
+              title={`${MODE_LABELS[profile.performanceMode]} · ${profile.fps} FPS`}
+              onClick={() => void handleProfile(profile.name)}
+            >
+              {profile.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       <section className="hero card">
         {active ? (

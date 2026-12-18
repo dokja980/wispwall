@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { saveSettings } from "../api";
+import { applyMonitorWallpapers, getSettings, listMonitors, listWallpapers, saveSettings, setMonitorWallpaper } from "../api";
 import type { ToastMessage } from "../components/Toast";
-import type { AppSettings, PerformanceMode, Theme } from "../types";
+import type { AppSettings, PerformanceMode, Theme, Wallpaper } from "../types";
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -229,17 +229,96 @@ export function SettingsPage({ settings, onSettingsChange, notify }: SettingsPag
 
       <section className="settings-group card">
         <h3>Display</h3>
-        <div className="setting-row">
-          <span className="setting-text">
-            <span className="setting-label">Multi-monitor support</span>
-            <span className="setting-hint">
-              Per-monitor wallpapers and independent FPS arrive in Phase 4. Settings here are stored
-              now so nothing is lost.
-            </span>
-          </span>
-          <span className="status-chip">Planned</span>
-        </div>
+        <MonitorSettings notify={notify} />
       </section>
     </div>
+  );
+}
+
+/// Per-monitor wallpaper assignment (Phase 4).
+function MonitorSettings({ notify }: { notify: (text: string, kind?: ToastMessage["kind"]) => void }) {
+  const [monitors, setMonitors] = useState<string[]>([]);
+  const [wallpapers, setWallpapers] = useState<Wallpaper[]>([]);
+  const [assignments, setAssignments] = useState<Record<string, number | null>>({});
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [monitorIds, items, current] = await Promise.all([
+          listMonitors(),
+          listWallpapers({}),
+          getSettings(),
+        ]);
+        setMonitors(monitorIds);
+        setWallpapers(items);
+        const map: Record<string, number | null> = {};
+        for (const id of monitorIds) {
+          map[id] = current.monitorWallpapers.find((entry) => entry.monitorId === id)?.wallpaperId ?? null;
+        }
+        setAssignments(map);
+      } catch (error) {
+        notify(String(error), "error");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [notify]);
+
+  const assign = async (monitorId: string, value: string) => {
+    const wallpaperId = value ? Number(value) : null;
+    setAssignments((current) => ({ ...current, [monitorId]: wallpaperId }));
+    try {
+      await setMonitorWallpaper(monitorId, wallpaperId);
+    } catch (error) {
+      notify(String(error), "error");
+    }
+  };
+
+  const applyAll = async () => {
+    try {
+      await applyMonitorWallpapers();
+      notify("Monitor wallpapers applied", "success");
+    } catch (error) {
+      notify(String(error), "error");
+    }
+  };
+
+  if (loading) return <p className="setting-hint">Detecting displays…</p>;
+  return (
+    <>
+      {monitors.length === 0 && <p className="setting-hint">No monitors detected.</p>}
+      {monitors.map((monitorId, index) => (
+        <div className="setting-row" key={monitorId}>
+          <span className="setting-text">
+            <span className="setting-label">Display {index + 1}</span>
+            <span className="setting-hint monitor-path">{monitorId}</span>
+          </span>
+          <select
+            className="select"
+            value={assignments[monitorId] ?? ""}
+            onChange={(event) => void assign(monitorId, event.target.value)}
+          >
+            <option value="">Same as everywhere</option>
+            {wallpapers.map((wallpaper) => (
+              <option key={wallpaper.id} value={wallpaper.id}>
+                {wallpaper.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ))}
+      <div className="setting-row">
+        <span className="setting-text">
+          <span className="setting-label">Apply monitor wallpapers</span>
+          <span className="setting-hint">
+            Static images can differ per monitor; a live wallpaper covers all monitors.
+          </span>
+        </span>
+        <button type="button" className="primary" onClick={() => void applyAll()}>
+          Apply
+        </button>
+      </div>
+    </>
   );
 }

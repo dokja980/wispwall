@@ -7,6 +7,7 @@ pub mod error;
 pub mod host_protocol;
 pub mod importer;
 pub mod library;
+pub mod rotation;
 pub mod settings;
 pub mod startup;
 pub mod wallpaper;

@@ -3001,6 +3001,7 @@ dependencies = [
  "gtk",
  "heck",
  "http",
+ "image",
  "jni",
  "libc",
  "log",
@@ -4326,7 +4327,7 @@ dependencies = [
 
 [[package]]
 name = "wispwall"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "rusqlite",
@@ -4340,7 +4341,7 @@ dependencies = [
 
 [[package]]
 name = "wispwall-core"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "blake3",
  "image",
@@ -4356,7 +4357,7 @@ dependencies = [
 
 [[package]]
 name = "wispwall-host"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "gif 0.13.3",
  "image",

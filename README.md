@@ -9,7 +9,7 @@ applies them with the smallest possible resource footprint.
 > Formerly `Wallpaper-Light`. The project is being rebuilt from the ground up as
 > Wispwall; the old LiteWall experiment lives in a separate repository.
 
-## Status (Phase 1 – foundation)
+## Status (v0.5.0 – Phases 1–5 implemented)
 
 Honest status, updated as work lands. "Implemented" means the code exists;
 "tested" says where it has actually been verified.
@@ -28,14 +28,18 @@ Honest status, updated as work lands. "Implemented" means the code exists;
 | Animated GIF wallpapers (native host) | Implemented | Windows CI compiles; **not yet run on Windows hardware** |
 | Video wallpapers (Media Foundation decode) | Implemented | Windows CI compiles; **not yet run on Windows hardware** |
 | Playback controls (pause/resume/stop, FPS cap) | Implemented | Protocol + pacing unit tested |
-| Audio for video wallpapers | Not yet | Media engine audio output – later Phase 2 increment |
 | Performance modes (Battery Saver / Balanced / Performance) | Implemented | Policy unit tested |
 | Fullscreen detection + auto pause | Implemented | Policy unit tested; Win32 query compiles on Windows CI |
 | Adaptive FPS under system/host load | Implemented | Policy unit tested |
 | Static fallback (cached frame, auto restore) | Implemented | Windows CI compiles; **not yet run on Windows hardware** |
 | Performance dashboard (host status) | Implemented | UI typechecked; values come from the host process |
-| Multi-monitor, playlists, profiles, tray, startup | Not yet | Planned – Phase 4 |
-| Installer / portable build | Not yet | Planned – Phase 5 |
+| Collections + playlists (rotation, random/sequential) | Implemented | Unit tested; UI typechecked |
+| Profiles (Gaming / Study / Normal / Custom) | Implemented | Unit tested |
+| Multi-monitor (per-monitor static, all-monitor live) | Implemented | Windows CI compiles; **not yet run on Windows hardware** |
+| System tray + close-to-tray | Implemented | Windows CI compiles; not yet run on Windows hardware |
+| Start with Windows (HKCU Run) | Implemented | Windows CI compiles; not yet run on Windows hardware |
+| NSIS installer + portable zip | Implemented | Built by CI on every run |
+| Audio for video wallpapers | Not yet | Media engine audio output – later increment |
 
 ## Architecture
 

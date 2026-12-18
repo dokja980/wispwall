@@ -4,9 +4,11 @@ import { getSettings, importPaths } from "./api";
 import { Sidebar, type PageId } from "./components/Sidebar";
 import { Toast, type ToastMessage } from "./components/Toast";
 import { AboutPage } from "./pages/AboutPage";
+import { CollectionsPage } from "./pages/CollectionsPage";
 import { HomePage } from "./pages/HomePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { PerformancePage } from "./pages/PerformancePage";
+import { PlaylistsPage } from "./pages/PlaylistsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import type { AppSettings, ImportReport, Theme } from "./types";
 
@@ -99,6 +101,7 @@ export default function App() {
             libraryRefresh={libraryRefresh}
             onNavigate={setPage}
             notify={notify}
+            onSettingsChange={setSettings}
           />
         )}
         {page === "library" && (
@@ -107,6 +110,22 @@ export default function App() {
             libraryRefresh={libraryRefresh}
             onImport={handleImport}
             notify={notify}
+          />
+        )}
+        {page === "collections" && (
+          <CollectionsPage
+            libraryRefresh={libraryRefresh}
+            notify={notify}
+            onChanged={() => setLibraryRefresh((value) => value + 1)}
+          />
+        )}
+        {page === "playlists" && (
+          <PlaylistsPage
+            settings={settings}
+            onSettingsChange={setSettings}
+            libraryRefresh={libraryRefresh}
+            notify={notify}
+            onChanged={() => setLibraryRefresh((value) => value + 1)}
           />
         )}
         {page === "performance" && <PerformancePage settings={settings} notify={notify} />}

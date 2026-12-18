@@ -28,6 +28,28 @@ export interface ImportReport {
 
 export type PerformanceMode = "batterySaver" | "balanced" | "performance";
 export type Theme = "dark" | "light" | "system";
+export type PlaylistMode = "sequential" | "random";
+
+export interface Profile {
+  name: string;
+  performanceMode: PerformanceMode;
+  fps: number;
+  pauseDuringFullscreen: boolean;
+  smartPerformance: boolean;
+  staticFallback: boolean;
+}
+
+export interface MonitorAssignment {
+  monitorId: string;
+  wallpaperId: number | null;
+}
+
+export interface Group {
+  id: number;
+  name: string;
+  count: number;
+  createdAt: number;
+}
 
 export interface AppSettings {
   version: number;
@@ -43,6 +65,12 @@ export interface AppSettings {
   volume: number;
   staticFallback: boolean;
   defaultImportDir: string | null;
+  profiles: Profile[];
+  activeProfile: string | null;
+  monitorWallpapers: MonitorAssignment[];
+  playlistId: number | null;
+  playlistIntervalMinutes: number;
+  playlistMode: PlaylistMode;
 }
 
 export type SortKey = "name" | "addedAt" | "kind" | "lastUsedAt";

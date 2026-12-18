@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Wispwall",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "identifier": "com.wispwall.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -29,6 +29,12 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "publisher": "Wispwall",
+    "copyright": "© 2026 Wispwall contributors",
+    "category": "Utility",
+    "shortDescription": "Lightweight wallpaper engine for Windows",
+    "longDescription": "Wispwall manages your own wallpaper collection (images, GIFs and videos) and applies it with the smallest possible resource footprint: native Windows integration, smart pausing for fullscreen apps, battery-aware performance and cached static fallbacks.",
+    "externalBin": ["binaries/wispwall-host"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

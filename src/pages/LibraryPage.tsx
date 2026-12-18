@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { applyWallpaper, listWallpapers, openInExplorer, removeWallpaper, setFavorite } from "../api";
+import { addToCollection, addToPlaylist, applyWallpaper, listCollections, listPlaylists, listWallpapers, openInExplorer, removeWallpaper, setFavorite } from "../api";
 import type { ToastMessage } from "../components/Toast";
 import { WallpaperCard } from "../components/WallpaperCard";
-import type { SortKey, Wallpaper, WallpaperKind } from "../types";
+import type { Group, SortKey, Wallpaper, WallpaperKind } from "../types";
 
 interface LibraryPageProps {
   libraryImportDir: string | null;
@@ -34,6 +34,8 @@ export function LibraryPage({ libraryImportDir, libraryRefresh, onImport, notify
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [sort, setSort] = useState<SortKey>("addedAt");
   const [descending, setDescending] = useState(true);
+  const [collections, setCollections] = useState<Group[]>([]);
+  const [playlists, setPlaylists] = useState<Group[]>([]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -58,6 +60,29 @@ export function LibraryPage({ libraryImportDir, libraryRefresh, onImport, notify
     }, 150);
     return () => clearTimeout(timer);
   }, [refresh, libraryRefresh, notify]);
+
+  useEffect(() => {
+    void listCollections().then(setCollections).catch(() => {});
+    void listPlaylists().then(setPlaylists).catch(() => {});
+  }, [libraryRefresh]);
+
+  const handleAddToCollection = async (wallpaper: Wallpaper, collectionId: number) => {
+    try {
+      await addToCollection(collectionId, wallpaper.id);
+      notify(`Added "${wallpaper.name}" to the collection`, "success");
+    } catch (error) {
+      notify(String(error), "error");
+    }
+  };
+
+  const handleAddToPlaylist = async (wallpaper: Wallpaper, playlistId: number) => {
+    try {
+      await addToPlaylist(playlistId, wallpaper.id);
+      notify(`Added "${wallpaper.name}" to the playlist`, "success");
+    } catch (error) {
+      notify(String(error), "error");
+    }
+  };
 
   const importFiles = async () => {
     const selected = await open({
@@ -210,6 +235,10 @@ export function LibraryPage({ libraryImportDir, libraryRefresh, onImport, notify
               onFavorite={handleFavorite}
               onRemove={handleRemove}
               onOpenLocation={handleOpenLocation}
+              collections={collections}
+              playlists={playlists}
+              onAddToCollection={handleAddToCollection}
+              onAddToPlaylist={handleAddToPlaylist}
             />
           ))}
         </div>

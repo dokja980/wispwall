@@ -180,3 +180,9 @@ idle cost is **zero processes**.
 | 2026-12-17 | Keep Tauri 2 + React as suggested stack | Best maintainability/weight trade-off; wallpaper rendering stays native |
 | 2026-12-17 | Split `wispwall-core` out of the Tauri crate | Core logic must be testable without a desktop toolchain (and on this machine, which has no MSVC) |
 | 2026-12-17 | Reference originals in place; never copy | User files must be untouched |
+| 2026-12-18 | `windows-sys` for raw Win32, `windows` crate for COM-heavy APIs (Media Foundation, IDesktopWallpaper) | Raw C-shaped FFI is easiest to verify blind; COM vtable wrappers benefit from generated method bindings |
+| 2026-12-18 | Playlist rotation runs in the app (30 s check thread), not the host | Needs settings + library + apply logic; keeps the host single-wallpaper and disposable |
+| 2026-12-18 | Tray implemented with Tauri's built-in `tray-icon` feature; icon embedded from PNG | No extra plugin or runtime icon dependency |
+| 2026-12-18 | Per-monitor static wallpapers through shell `IDesktopWallpaper` COM | The only OS interface that addresses individual monitors |
+| 2026-12-18 | Live wallpapers are limited to one shared wallpaper across monitors | Multiple host processes per monitor multiply state and failure modes; static images already differ per monitor |
+| 2026-12-18 | `wispwall-host.exe` ships as a Tauri sidecar (`externalBin`) | The installer must always place both executables together |

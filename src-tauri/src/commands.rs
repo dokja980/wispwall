@@ -19,7 +19,7 @@ use wispwall_core::wallpaper;
 
 use crate::state::{AppState, HostPolicy, HostProcess};
 
-fn lock_db<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Connection>, AppError> {
+fn lock_db<'a>(state: &'a AppState) -> Result<MutexGuard<'a, Connection>, AppError> {
     state
         .db
         .lock()
@@ -36,6 +36,10 @@ pub fn save_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, AppError> {
+    let previous = settings::load(&state.settings_path)?;
+    if previous.launch_at_startup != settings.launch_at_startup {
+        wispwall_core::startup::set_launch_at_startup(settings.launch_at_startup)?;
+    }
     settings::save(&state.settings_path, &settings)?;
     // Keep a running wallpaper host in sync with the new policy.
     let mut host = lock_host(&state)?;
@@ -117,8 +121,14 @@ pub fn remove_wallpaper(state: State<'_, AppState>, id: i64) -> Result<(), AppEr
 
 #[tauri::command]
 pub fn apply_wallpaper(state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
+    apply_wallpaper_core(&state, id)
+}
+
+/// Apply a wallpaper without a `State` wrapper so background work (playlist
+/// rotation) can reuse it.
+pub(crate) fn apply_wallpaper_core(state: &AppState, id: i64) -> Result<(), AppError> {
     let wallpaper_item = {
-        let conn = lock_db(&state)?;
+        let conn = lock_db(state)?;
         library::get(&conn, id)?.ok_or_else(|| AppError::Message("wallpaper not found".into()))?
     };
     let mut persisted = settings::load(&state.settings_path)?;
@@ -167,12 +177,12 @@ pub fn stop_host(state: State<'_, AppState>) -> Result<(), AppError> {
 
 #[tauri::command]
 pub fn pause_host(state: State<'_, AppState>) -> Result<(), AppError> {
-    send_to_host(&state, &HostCommand::Pause)
+    send_to_running_host(&state, &HostCommand::Pause)
 }
 
 #[tauri::command]
 pub fn resume_host(state: State<'_, AppState>) -> Result<(), AppError> {
-    send_to_host(&state, &HostCommand::Resume)
+    send_to_running_host(&state, &HostCommand::Resume)
 }
 
 /// Latest status reported by the host (None when no live wallpaper runs).
@@ -184,7 +194,10 @@ pub fn get_host_status(
     Ok(host.as_ref().and_then(|process| process.status()))
 }
 
-fn send_to_host(state: &State<'_, AppState>, command: &HostCommand) -> Result<(), AppError> {
+pub(crate) fn send_to_running_host(
+    state: &AppState,
+    command: &HostCommand,
+) -> Result<(), AppError> {
     let mut host = lock_host(state)?;
     match host.as_mut() {
         Some(process) => process.send(command),
@@ -193,7 +206,7 @@ fn send_to_host(state: &State<'_, AppState>, command: &HostCommand) -> Result<()
 }
 
 fn lock_host<'a>(
-    state: &'a State<'_, AppState>,
+    state: &'a AppState,
 ) -> Result<std::sync::MutexGuard<'a, Option<HostProcess>>, AppError> {
     state
         .host
@@ -229,4 +242,229 @@ pub fn open_in_explorer(path: String) -> Result<(), AppError> {
             "opening File Explorer is only supported on Windows".into(),
         ))
     }
+}
+
+// ---------------------------------------------------------------- collections
+
+#[tauri::command]
+pub fn create_collection(state: State<'_, AppState>, name: String) -> Result<i64, AppError> {
+    let conn = lock_db(&state)?;
+    library::create_collection(&conn, &name, wispwall_core::unix_millis())
+}
+
+#[tauri::command]
+pub fn list_collections(state: State<'_, AppState>) -> Result<Vec<library::Group>, AppError> {
+    let conn = lock_db(&state)?;
+    library::list_collections(&conn)
+}
+
+#[tauri::command]
+pub fn add_to_collection(
+    state: State<'_, AppState>,
+    collection_id: i64,
+    wallpaper_id: i64,
+) -> Result<(), AppError> {
+    let conn = lock_db(&state)?;
+    library::add_to_collection(
+        &conn,
+        collection_id,
+        wallpaper_id,
+        wispwall_core::unix_millis(),
+    )
+}
+
+#[tauri::command]
+pub fn remove_from_collection(
+    state: State<'_, AppState>,
+    collection_id: i64,
+    wallpaper_id: i64,
+) -> Result<(), AppError> {
+    let conn = lock_db(&state)?;
+    library::remove_from_collection(&conn, collection_id, wallpaper_id)
+}
+
+#[tauri::command]
+pub fn delete_collection(state: State<'_, AppState>, collection_id: i64) -> Result<(), AppError> {
+    let conn = lock_db(&state)?;
+    library::delete_collection(&conn, collection_id)
+}
+
+#[tauri::command]
+pub fn list_collection_wallpapers(
+    state: State<'_, AppState>,
+    collection_id: i64,
+) -> Result<Vec<Wallpaper>, AppError> {
+    let conn = lock_db(&state)?;
+    library::list_collection_wallpapers(&conn, collection_id)
+}
+
+// ---------------------------------------------------------------- playlists
+
+#[tauri::command]
+pub fn create_playlist(state: State<'_, AppState>, name: String) -> Result<i64, AppError> {
+    let conn = lock_db(&state)?;
+    library::create_playlist(&conn, &name, wispwall_core::unix_millis())
+}
+
+#[tauri::command]
+pub fn list_playlists(state: State<'_, AppState>) -> Result<Vec<library::Group>, AppError> {
+    let conn = lock_db(&state)?;
+    library::list_playlists(&conn)
+}
+
+#[tauri::command]
+pub fn add_to_playlist(
+    state: State<'_, AppState>,
+    playlist_id: i64,
+    wallpaper_id: i64,
+) -> Result<(), AppError> {
+    let conn = lock_db(&state)?;
+    library::add_to_playlist(&conn, playlist_id, wallpaper_id)
+}
+
+#[tauri::command]
+pub fn remove_from_playlist(
+    state: State<'_, AppState>,
+    playlist_id: i64,
+    wallpaper_id: i64,
+) -> Result<(), AppError> {
+    let conn = lock_db(&state)?;
+    library::remove_from_playlist(&conn, playlist_id, wallpaper_id)
+}
+
+#[tauri::command]
+pub fn delete_playlist(state: State<'_, AppState>, playlist_id: i64) -> Result<(), AppError> {
+    let conn = lock_db(&state)?;
+    library::delete_playlist(&conn, playlist_id)
+}
+
+#[tauri::command]
+pub fn list_playlist_wallpapers(
+    state: State<'_, AppState>,
+    playlist_id: i64,
+) -> Result<Vec<Wallpaper>, AppError> {
+    let conn = lock_db(&state)?;
+    library::list_playlist_wallpapers(&conn, playlist_id)
+}
+
+// ---------------------------------------------------------------- profiles
+
+#[tauri::command]
+pub fn list_profiles(state: State<'_, AppState>) -> Result<Vec<settings::Profile>, AppError> {
+    Ok(settings::load(&state.settings_path)?.profiles)
+}
+
+#[tauri::command]
+pub fn apply_profile(state: State<'_, AppState>, name: String) -> Result<AppSettings, AppError> {
+    let mut persisted = settings::load(&state.settings_path)?;
+    if !persisted.apply_profile(&name) {
+        return Err(AppError::Message(format!("unknown profile: {name}")));
+    }
+    settings::save(&state.settings_path, &persisted)?;
+    let _ = send_to_running_host(
+        &state,
+        &HostCommand::UpdatePolicy {
+            mode: persisted.performance_mode,
+            fps: persisted.fps,
+            pause_during_fullscreen: persisted.pause_during_fullscreen,
+            smart_performance: persisted.smart_performance,
+        },
+    );
+    Ok(persisted)
+}
+
+#[tauri::command]
+pub fn save_profile(state: State<'_, AppState>, name: String) -> Result<AppSettings, AppError> {
+    let mut persisted = settings::load(&state.settings_path)?;
+    persisted.save_profile(&name);
+    settings::save(&state.settings_path, &persisted)?;
+    Ok(persisted)
+}
+
+// ---------------------------------------------------------------- monitors
+
+#[tauri::command]
+pub fn list_monitors() -> Result<Vec<String>, AppError> {
+    wallpaper::list_monitor_ids()
+}
+
+#[tauri::command]
+pub fn set_monitor_wallpaper(
+    state: State<'_, AppState>,
+    monitor_id: String,
+    wallpaper_id: Option<i64>,
+) -> Result<AppSettings, AppError> {
+    let mut persisted = settings::load(&state.settings_path)?;
+    match persisted
+        .monitor_wallpapers
+        .iter_mut()
+        .find(|assignment| assignment.monitor_id == monitor_id)
+    {
+        Some(existing) => existing.wallpaper_id = wallpaper_id,
+        None => persisted
+            .monitor_wallpapers
+            .push(settings::MonitorAssignment {
+                monitor_id,
+                wallpaper_id,
+            }),
+    }
+    settings::save(&state.settings_path, &persisted)?;
+    Ok(persisted)
+}
+
+/// Apply the per-monitor assignments: static images through the shell's
+/// per-monitor interface, live wallpapers through the host.
+#[tauri::command]
+pub fn apply_monitor_wallpapers(state: State<'_, AppState>) -> Result<(), AppError> {
+    let persisted = settings::load(&state.settings_path)?;
+    let mut static_assignments: Vec<(String, String)> = Vec::new();
+    let mut live_wallpaper: Option<Wallpaper> = None;
+
+    for assignment in &persisted.monitor_wallpapers {
+        let Some(wallpaper_id) = assignment.wallpaper_id else {
+            continue;
+        };
+        let item = {
+            let conn = lock_db(&state)?;
+            library::get(&conn, wallpaper_id)?
+        };
+        let Some(item) = item else {
+            continue;
+        };
+        if item.kind == WallpaperKind::Static {
+            static_assignments.push((assignment.monitor_id.clone(), item.path.clone()));
+        } else {
+            match &live_wallpaper {
+                Some(existing) if existing.id != item.id => {
+                    return Err(AppError::Message(
+                        "different live wallpapers per monitor are not supported yet - use the same GIF or video on every monitor, or static images".into(),
+                    ));
+                }
+                _ => live_wallpaper = Some(item),
+            }
+        }
+    }
+
+    if !static_assignments.is_empty() {
+        wallpaper::apply_static_per_monitor(&static_assignments)?;
+    }
+    if let Some(live) = live_wallpaper {
+        let mut host = lock_host(&state)?;
+        if let Some(mut existing) = host.take() {
+            existing.stop();
+        }
+        let policy = HostPolicy {
+            mode: persisted.performance_mode,
+            fps: persisted.fps,
+            pause_during_fullscreen: persisted.pause_during_fullscreen,
+            smart_performance: persisted.smart_performance,
+        };
+        *host = Some(HostProcess::spawn(
+            &live.path,
+            &policy,
+            persisted.volume,
+            &state.cache_dir,
+        )?);
+    }
+    Ok(())
 }
