@@ -418,7 +418,7 @@ fn enter_static_fallback(
         )
         .map_err(|e| format!("cannot cache the fallback frame: {e}"))?;
     }
-    wispwall_core::wallpaper::apply_static(&cache_file)?;
+    wispwall_core::wallpaper::apply_static(&cache_file).map_err(|e| e.to_string())?;
     surface.set_visible(false);
     Ok(())
 }
