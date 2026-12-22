@@ -5,9 +5,12 @@ use std::path::Path;
 
 pub const APP_KEY: &str = "Wispwall";
 
-/// The command line written to the Run key.
+/// Flag the app understands as "start hidden in the tray".
+pub const MINIMIZED_FLAG: &str = "--minimized";
+
+/// The command line written to the Run key: quoted path, started minimized.
 pub fn command_line(exe: &Path) -> String {
-    format!("\"{}\"", exe.display())
+    format!("\"{}\" {MINIMIZED_FLAG}", exe.display())
 }
 
 #[cfg(windows)]
@@ -47,9 +50,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn command_line_is_quoted() {
+    fn command_line_is_quoted_and_minimized() {
         let line = command_line(Path::new("C:\\Program Files\\Wispwall\\wispwall.exe"));
-        assert_eq!(line, "\"C:\\Program Files\\Wispwall\\wispwall.exe\"");
+        assert_eq!(
+            line,
+            "\"C:\\Program Files\\Wispwall\\wispwall.exe\" --minimized"
+        );
     }
 
     #[test]

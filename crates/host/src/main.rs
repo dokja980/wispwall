@@ -19,6 +19,7 @@ mod gif_player;
 #[cfg(windows)]
 mod metrics;
 mod performance;
+mod pixels;
 mod power;
 #[cfg(windows)]
 mod video;
@@ -26,6 +27,8 @@ mod video;
 mod windows;
 
 use gif_player::GifPlayer;
+#[cfg(windows)]
+use pixels::PixelOrder;
 use protocol::{HostCommand, HostEvent};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver};
@@ -173,6 +176,11 @@ fn parse_flag(value: &str) -> Result<bool, String> {
 }
 
 fn main() {
+    // Must run before any window or monitor query: the desktop uses physical
+    // pixels and a DPI-unaware host would be scaled against them.
+    #[cfg(windows)]
+    windows::init_process();
+
     let options = match parse_options(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(message) => {
@@ -257,6 +265,10 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
         let mut next_maintenance = std::time::Instant::now();
         let mut fallback_active = false;
         let mut want_fallback = false;
+        // When the next frame is due. Waiting for it happens in short,
+        // message-pumping slices instead of one long sleep, so the shell
+        // (the windows are its children) and the control pipe stay served.
+        let mut next_frame_at = std::time::Instant::now();
 
         loop {
             surface.pump_messages();
@@ -304,6 +316,7 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
             let now = std::time::Instant::now();
             if now >= next_maintenance {
                 next_maintenance = now + Duration::from_secs(1);
+                surface.maintain();
                 sampler.sample();
                 let power = power::query();
                 let fullscreen = metrics::fullscreen();
@@ -370,12 +383,19 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
             // While fallback is being entered we still need one frame to
             // cache, so do not skip decoding in that case.
             if paused || (!decision.render && !want_fallback) {
-                std::thread::sleep(Duration::from_millis(15));
+                surface.wait(Duration::from_millis(50));
                 continue;
             }
 
-            // Measure the work of each iteration so sleeping never adds to
-            // it: the loop stays in real time instead of drifting.
+            // Not time for the next frame yet.
+            let now = std::time::Instant::now();
+            if now < next_frame_at {
+                surface.wait((next_frame_at - now).min(Duration::from_millis(50)));
+                continue;
+            }
+
+            // Pace from the start of each iteration so the work of decoding
+            // never adds to the delay: the loop stays in real time.
             let frame_started = std::time::Instant::now();
 
             match &mut media {
@@ -386,6 +406,7 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
                                 &options,
                                 &mut surface,
                                 frame.rgba,
+                                PixelOrder::Rgba,
                                 frame.width,
                                 frame.height,
                             )?;
@@ -393,11 +414,10 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
                             fallback_active = true;
                             continue;
                         }
-                        surface.present(frame.rgba, frame.width, frame.height)?;
+                        surface.present(frame.rgba, frame.width, frame.height, PixelOrder::Rgba)?;
                         // The GIF's own delay paces the animation; the FPS
                         // setting caps it so slow GIFs keep their timing.
-                        let delay = frame.delay.max(clock.interval());
-                        std::thread::sleep(delay.saturating_sub(frame_started.elapsed()));
+                        next_frame_at = frame_started + frame.delay.max(clock.interval());
                     }
                     None => return Ok(()),
                 },
@@ -407,7 +427,8 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
                             enter_static_fallback(
                                 &options,
                                 &mut surface,
-                                frame.rgba,
+                                frame.bgra,
+                                PixelOrder::Bgra,
                                 frame.width,
                                 frame.height,
                             )?;
@@ -419,9 +440,14 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
                         // when the clock is due, so high-fps video never
                         // outruns the user's setting.
                         if clock.wait_time(std::time::Instant::now()).is_zero() {
-                            surface.present(frame.rgba, frame.width, frame.height)?;
+                            surface.present(
+                                frame.bgra,
+                                frame.width,
+                                frame.height,
+                                PixelOrder::Bgra,
+                            )?;
                         }
-                        std::thread::sleep(frame.delay.saturating_sub(frame_started.elapsed()));
+                        next_frame_at = frame_started + frame.delay;
                     }
                     None => return Ok(()),
                 },
@@ -442,7 +468,8 @@ fn run(options: Options, commands: Receiver<HostCommand>) -> Result<(), String> 
 fn enter_static_fallback(
     options: &Options,
     surface: &mut windows::DesktopSurface,
-    rgba: &[u8],
+    pixels: &[u8],
+    order: PixelOrder,
     width: u32,
     height: u32,
 ) -> Result<(), String> {
@@ -452,6 +479,15 @@ fn enter_static_fallback(
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("cannot create the fallback cache directory: {e}"))?;
         }
+        // The PNG encoder wants R, G, B, A; video frames arrive as B, G, R, X.
+        let converted;
+        let rgba: &[u8] = match order {
+            PixelOrder::Rgba => pixels,
+            PixelOrder::Bgra => {
+                converted = pixels::bgra_to_rgba(pixels);
+                &converted
+            }
+        };
         image::save_buffer(
             &cache_file,
             rgba,

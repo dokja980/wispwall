@@ -25,7 +25,7 @@ Honest status, updated as work lands. "Implemented" means the code exists;
 | Static wallpaper apply (Win32) | Implemented | Compiles on Windows CI; **not yet run on Windows hardware** |
 | Windows app build (`wispwall.exe`) | Implemented | GitHub Actions windows-latest: tests + Clippy + release build green |
 | React + TypeScript control panel | Implemented | Typechecked + built |
-| Animated GIF wallpapers (native host) | Implemented | Windows CI compiles; **not yet run on Windows hardware** |
+| Animated GIF wallpapers (native host) | Implemented | Windows CI compiles; handles both the classic and the Windows 11 24H2 desktop layout; **not yet run on Windows hardware** |
 | Video wallpapers (Media Foundation decode) | Implemented | Windows CI compiles; **not yet run on Windows hardware** |
 | Playback controls (pause/resume/stop, FPS cap) | Implemented | Protocol + pacing unit tested |
 | Performance modes (Battery Saver / Balanced / Performance) | Implemented | Policy unit tested |
@@ -74,6 +74,29 @@ cargo test -p wispwall-core -p wispwall-host   # core logic tests (any OS)
 - **Frontend job** (ubuntu): installs, typechecks and builds the UI.
 - **Windows job** (windows-latest): runs core tests, Clippy, and produces
   `wispwall.exe` as a downloadable artifact.
+
+## Troubleshooting
+
+A live wallpaper is drawn by a separate process, `wispwall-host.exe`, which must
+sit next to `wispwall.exe`. If a GIF or video wallpaper does not appear, Wispwall
+shows the host's error when you click Apply, and the host writes a log to
+`%APPDATA%\com.wispwall.app\logs\host.log`.
+
+The first lines of every run say how the host found the desktop:
+
+- `desktop layout WorkerW` – Windows 10 and Windows 11 up to 23H2. The wallpaper
+  window is a child of the WorkerW behind the icons.
+- `desktop layout Progman` – Windows 11 24H2 and later. The shell no longer has a
+  top-level WorkerW, so the wallpaper window is a *layered* child of Progman,
+  placed directly below the icons.
+- `cannot find the desktop window` – Explorer is not running or has not finished
+  starting; the host retries for 15 seconds first.
+
+If something is wrong, attach that log to an issue together with your Windows
+version.
+
+Wispwall restores your last live wallpaper when it starts, and "Start with
+Windows" launches it minimized to the tray.
 
 ## Roadmap
 

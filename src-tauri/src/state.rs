@@ -1,9 +1,13 @@
 //! Shared application state managed by Tauri.
 
 use std::io::Write;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use tauri::{AppHandle, Manager};
@@ -59,12 +63,21 @@ pub struct HostPolicy {
     pub smart_performance: bool,
 }
 
+/// Keep the host log from growing without bound across many runs.
+const MAX_LOG_BYTES: u64 = 512 * 1024;
+
+/// `CREATE_NO_WINDOW`: whatever the host's subsystem, never flash a console.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// Handle to the separate wallpaper host process that renders live wallpapers.
 pub struct HostProcess {
     child: Child,
     stdin: ChildStdin,
     status: Arc<Mutex<Option<HostStatus>>>,
     last_error: Arc<Mutex<Option<String>>>,
+    /// Set once the host reports that it is attached to the desktop.
+    ready: Arc<AtomicBool>,
 }
 
 impl HostProcess {
@@ -95,13 +108,17 @@ impl HostProcess {
 
         // Keep the host's stderr: it is the only window into a failing run.
         let log_path = log_dir.join("host.log");
+        if std::fs::metadata(&log_path).is_ok_and(|meta| meta.len() > MAX_LOG_BYTES) {
+            let _ = std::fs::remove_file(&log_path);
+        }
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&log_path)
             .map_err(|e| AppError::Message(format!("cannot open the host log: {e}")))?;
 
-        let mut child = Command::new(&host_path)
+        let mut command = Command::new(&host_path);
+        command
             .arg("--wallpaper")
             .arg(wallpaper_path)
             .arg("--fps")
@@ -122,7 +139,10 @@ impl HostProcess {
             .arg(cache_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::from(log))
+            .stderr(Stdio::from(log));
+        #[cfg(windows)]
+        command.creation_flags(CREATE_NO_WINDOW);
+        let mut child = command
             .spawn()
             .map_err(|e| AppError::Message(format!("cannot start the wallpaper host: {e}")))?;
         let stdin = child.stdin.take().ok_or_else(|| {
@@ -136,13 +156,16 @@ impl HostProcess {
         // Consume status events on a side thread; the UI polls the latest.
         let status: Arc<Mutex<Option<HostStatus>>> = Arc::new(Mutex::new(None));
         let last_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let ready = Arc::new(AtomicBool::new(false));
         let shared_status = Arc::clone(&status);
         let shared_error = Arc::clone(&last_error);
+        let shared_ready = Arc::clone(&ready);
         std::thread::spawn(move || {
             use std::io::BufRead;
             for line in std::io::BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
                 match serde_json::from_str::<HostEvent>(&line) {
+                    Ok(HostEvent::Ready { .. }) => shared_ready.store(true, Ordering::SeqCst),
                     Ok(HostEvent::Status { status }) => {
                         if let Ok(mut current) = shared_status.lock() {
                             *current = Some(status);
@@ -163,7 +186,37 @@ impl HostProcess {
             stdin,
             status,
             last_error,
+            ready,
         })
+    }
+
+    /// Wait until the host has attached to the desktop. A host that dies
+    /// first (it cannot open the media, or cannot find the desktop window)
+    /// becomes an error the UI can show instead of a silent no-op. A host
+    /// that is merely slow to start (a very large GIF) is not an error.
+    pub fn wait_until_ready(&mut self, timeout: Duration, log_path: &Path) -> Result<(), AppError> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if self.ready.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            if let Some(code) = self.exited() {
+                // Let the reader thread deliver the host's last message.
+                std::thread::sleep(Duration::from_millis(200));
+                let detail = self
+                    .last_error()
+                    .map(|error| format!(": {error}"))
+                    .unwrap_or_default();
+                return Err(AppError::Message(format!(
+                    "the live wallpaper could not start (host exit code {code}){detail}. See {}",
+                    log_path.display()
+                )));
+            }
+            if Instant::now() >= deadline {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
     }
 
     pub fn status(&self) -> Option<HostStatus> {
@@ -193,11 +246,11 @@ impl HostProcess {
     /// deadline so a hung host can never freeze the app.
     pub fn stop(&mut self) {
         let _ = self.send(&HostCommand::Stop);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while std::time::Instant::now() < deadline {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
             match self.child.try_wait() {
                 Ok(Some(_)) => return,
-                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
                 Err(_) => break,
             }
         }

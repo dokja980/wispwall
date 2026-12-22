@@ -22,6 +22,14 @@ is claimed as tested until a run is recorded.
 | 11 | Tray | Close the window, use tray menu | App hides to tray; pause/resume/quit work | Not run |
 | 12 | Startup | Enable "Start with Windows", reboot | Wispwall starts minimized after sign-in | Not run |
 | 13 | Uninstall | Uninstall from Settings → Apps | No leftover processes, tray icons or Run-key entry | Not run |
+| 14 | Windows 11 24H2+ desktop | On 24H2 or later, Apply a GIF | Animates behind the icons; `host.log` says `desktop layout Progman` | Not run |
+| 15 | Windows 10 desktop | On Windows 10, Apply a GIF | Animates behind the icons; `host.log` says `desktop layout WorkerW` | Not run |
+| 16 | Scaled display | Set display scaling to 125% or 150%, Apply a GIF | Covers the whole screen, no gaps | Not run |
+| 17 | Video colours | Apply an MP4 with obvious red and blue areas | Colours match the file (not red/blue swapped) | Not run |
+| 18 | Live then static | Apply a GIF, then Apply a still image | The image replaces the animation | Not run |
+| 19 | Restore on launch | Apply a GIF, quit Wispwall, start it again | The GIF resumes without clicking Apply | Not run |
+| 20 | Explorer restart | While a GIF plays, restart Explorer in Task Manager | The GIF reappears within a few seconds | Not run |
+| 21 | Host failure | Apply a GIF, make the host fail (delete the file) | A red message with the reason appears; no silent success | Not run |
 
 Record results with Windows version, GPU and resolution in `PERFORMANCE.md`
 (for resource numbers) or as an issue on GitHub.
