@@ -18,7 +18,9 @@ use windows::Win32::Media::MediaFoundation::{
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
 pub struct VideoFrame<'a> {
-    pub rgba: &'a [u8],
+    /// Media Foundation `RGB32` is B, G, R, X in memory (the layout of a
+    /// Windows DIB), not R, G, B, A.
+    pub bgra: &'a [u8],
     pub width: u32,
     pub height: u32,
     pub delay: Duration,
@@ -223,7 +225,7 @@ impl VideoPlayer {
             self.last_timestamp = Some(timestamp);
 
             return Ok(Some(VideoFrame {
-                rgba: &self.buffer,
+                bgra: &self.buffer,
                 width: self.width,
                 height: self.height,
                 delay,

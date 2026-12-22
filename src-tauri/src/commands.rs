@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
+use std::time::Duration;
 
 use base64::Engine;
 use rusqlite::Connection;
@@ -119,7 +120,9 @@ pub fn remove_wallpaper(state: State<'_, AppState>, id: i64) -> Result<(), AppEr
     Ok(())
 }
 
-#[tauri::command]
+/// `async` makes Tauri run this on a worker thread: stopping the old host and
+/// waiting for the new one to attach takes a while and must not freeze the UI.
+#[tauri::command(async)]
 pub fn apply_wallpaper(state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
     apply_wallpaper_core(&state, id)
 }
@@ -135,31 +138,17 @@ pub(crate) fn apply_wallpaper_core(state: &AppState, id: i64) -> Result<(), AppE
 
     match wallpaper_item.kind {
         WallpaperKind::Static => {
+            // A running live wallpaper would keep covering the new image.
+            stop_running_host(state)?;
             wallpaper::apply_static(Path::new(&wallpaper_item.path))?;
         }
         WallpaperKind::Animated | WallpaperKind::Video => {
-            let mut host = lock_host(&state)?;
-            if let Some(mut existing) = host.take() {
-                existing.stop();
-            }
-            let policy = HostPolicy {
-                mode: persisted.performance_mode,
-                fps: persisted.fps,
-                pause_during_fullscreen: persisted.pause_during_fullscreen,
-                smart_performance: persisted.smart_performance,
-            };
-            *host = Some(HostProcess::spawn(
-                &wallpaper_item.path,
-                &policy,
-                persisted.volume,
-                &state.cache_dir,
-                &state.log_dir,
-            )?);
+            start_live_host(state, &wallpaper_item, &persisted)?;
         }
     }
 
     {
-        let conn = lock_db(&state)?;
+        let conn = lock_db(state)?;
         library::touch_last_used(&conn, id, wispwall_core::unix_millis())?;
     }
     persisted.selected_wallpaper_id = Some(id);
@@ -167,13 +156,67 @@ pub(crate) fn apply_wallpaper_core(state: &AppState, id: i64) -> Result<(), AppE
     Ok(())
 }
 
-#[tauri::command]
-pub fn stop_host(state: State<'_, AppState>) -> Result<(), AppError> {
-    let mut host = lock_host(&state)?;
-    if let Some(mut process) = host.take() {
+/// Stop the running live-wallpaper host, if any. The lock is released before
+/// waiting for the process, so status polling is never blocked behind it.
+fn stop_running_host(state: &AppState) -> Result<(), AppError> {
+    let previous = lock_host(state)?.take();
+    if let Some(mut process) = previous {
         process.stop();
     }
     Ok(())
+}
+
+/// Replace whatever runs with a host rendering `item`. Fails, with the host's
+/// own error message, when the host dies while starting.
+fn start_live_host(
+    state: &AppState,
+    item: &Wallpaper,
+    persisted: &AppSettings,
+) -> Result<(), AppError> {
+    stop_running_host(state)?;
+    let policy = HostPolicy {
+        mode: persisted.performance_mode,
+        fps: persisted.fps,
+        pause_during_fullscreen: persisted.pause_during_fullscreen,
+        smart_performance: persisted.smart_performance,
+    };
+    let mut process = HostProcess::spawn(
+        &item.path,
+        &policy,
+        persisted.volume,
+        &state.cache_dir,
+        &state.log_dir,
+    )?;
+    // On failure `process` is dropped here, which also reaps the child.
+    process.wait_until_ready(Duration::from_secs(10), &state.log_dir.join("host.log"))?;
+    *lock_host(state)? = Some(process);
+    Ok(())
+}
+
+/// Bring back the live wallpaper that was selected when the app last ran:
+/// the host dies with the app, so without this the desktop would fall back to
+/// the plain static wallpaper after every restart or sign-in.
+pub(crate) fn restore_live_wallpaper(state: &AppState) -> Result<(), AppError> {
+    let persisted = settings::load(&state.settings_path)?;
+    let Some(id) = persisted.selected_wallpaper_id else {
+        return Ok(());
+    };
+    let item = {
+        let conn = lock_db(state)?;
+        library::get(&conn, id)?
+    };
+    let Some(item) = item else {
+        return Ok(());
+    };
+    if item.kind == WallpaperKind::Static || !Path::new(&item.path).is_file() {
+        return Ok(());
+    }
+    start_live_host(state, &item, &persisted)
+}
+
+#[tauri::command(async)]
+pub fn stop_host(state: State<'_, AppState>) -> Result<(), AppError> {
+    stop_running_host(&state)
 }
 
 #[tauri::command]
@@ -415,7 +458,7 @@ pub fn set_monitor_wallpaper(
 
 /// Apply the per-monitor assignments: static images through the shell's
 /// per-monitor interface, live wallpapers through the host.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn apply_monitor_wallpapers(state: State<'_, AppState>) -> Result<(), AppError> {
     let persisted = settings::load(&state.settings_path)?;
     let mut static_assignments: Vec<(String, String)> = Vec::new();
@@ -447,26 +490,14 @@ pub fn apply_monitor_wallpapers(state: State<'_, AppState>) -> Result<(), AppErr
     }
 
     if !static_assignments.is_empty() {
+        if live_wallpaper.is_none() {
+            // Only images now: a running live wallpaper would cover them.
+            stop_running_host(&state)?;
+        }
         wallpaper::apply_static_per_monitor(&static_assignments)?;
     }
     if let Some(live) = live_wallpaper {
-        let mut host = lock_host(&state)?;
-        if let Some(mut existing) = host.take() {
-            existing.stop();
-        }
-        let policy = HostPolicy {
-            mode: persisted.performance_mode,
-            fps: persisted.fps,
-            pause_during_fullscreen: persisted.pause_during_fullscreen,
-            smart_performance: persisted.smart_performance,
-        };
-        *host = Some(HostProcess::spawn(
-            &live.path,
-            &policy,
-            persisted.volume,
-            &state.cache_dir,
-            &state.log_dir,
-        )?);
+        start_live_host(&state, &live, &persisted)?;
     }
     Ok(())
 }

@@ -50,6 +50,27 @@ pub fn run() {
                 })
                 .build(app)?;
 
+            // "Start with Windows" launches us with --minimized: stay in the
+            // tray instead of opening the window at sign-in.
+            if std::env::args().any(|arg| arg == "--minimized") {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
+
+            // The host dies with the app, so bring the last live wallpaper
+            // back. At sign-in the shell may still be starting; the host also
+            // waits for it, this is just a head start.
+            let restore_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                if let Some(state) = restore_handle.try_state::<AppState>() {
+                    if let Err(error) = commands::restore_live_wallpaper(&state) {
+                        eprintln!("wispwall: cannot restore the live wallpaper: {error}");
+                    }
+                }
+            });
+
             rotation::spawn(app.handle().clone());
             Ok(())
         })
